@@ -15,12 +15,14 @@ export interface SessionRow extends Session {
   registrations: number; orders: number; sales_cents: number; price_list_name: string | null; universe_name: string | null;
 }
 
-export async function listSessions(opts: { q?: string; status?: string; includeArchived?: boolean; universeId?: string } = {}): Promise<SessionRow[]> {
+export async function listSessions(opts: { q?: string; status?: string; includeArchived?: boolean; universeId?: string; excludeWeddings?: boolean } = {}): Promise<SessionRow[]> {
   const w: string[] = [], p: string[] = [];
   if (opts.q?.trim()) { w.push('(s.name LIKE ? OR s.location LIKE ? OR s.organizer LIKE ?)'); p.push(like(opts.q), like(opts.q), like(opts.q)); }
   if (opts.status) { w.push('s.status=?'); p.push(opts.status); }
   else if (!opts.includeArchived) w.push("s.status<>'archivee'");
   if (opts.universeId) { w.push('s.universe_id=?'); p.push(opts.universeId); }
+  // a wedding has its own « séance » (planning, orders): it is managed from Mariages
+  if (opts.excludeWeddings) w.push('NOT EXISTS (SELECT 1 FROM weddings wd WHERE wd.session_id=s.id)');
   return sel<SessionRow>(
     `SELECT s.*, pl.name price_list_name, (SELECT name FROM universes u WHERE u.id=s.universe_id) universe_name,
        (SELECT count(*) FROM session_registrations r WHERE r.session_id=s.id) registrations,

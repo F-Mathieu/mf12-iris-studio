@@ -18,7 +18,7 @@ export default function Sessions() {
   const dq = useDebounced(q);
   const [universe, setUniverse] = useState('');
   const universes = useAsync(() => listUniverses(), []);
-  const { data, reload } = useAsync(() => listSessions({ q: dq, status: status || undefined, universeId: universe || undefined }), [dq, status, universe]);
+  const { data, reload } = useAsync(() => listSessions({ q: dq, status: status || undefined, universeId: universe || undefined, excludeWeddings: true }), [dq, status, universe]);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -27,7 +27,7 @@ export default function Sessions() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={q} onChange={setQ} className="w-80" placeholder="Nom, lieu, organisateur…" />
         <Segmented value={status} onChange={setStatus} options={[{ id: '', label: 'En cours' }, { id: 'preparation', label: 'Préparation' }, { id: 'active', label: 'Actives' }, { id: 'terminee', label: 'Terminées' }, { id: 'archivee', label: 'Archives' }]} />
-        {(universes.data?.length ?? 0) > 1 && <Select className="w-48" value={universe} onChange={(e) => setUniverse(e.target.value)}><option value="">Tous les univers</option>{universes.data!.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
+        {(universes.data?.length ?? 0) > 1 && <Select className="w-48" value={universe} onChange={(e) => setUniverse(e.target.value)}><option value="">Tous les univers</option>{universes.data!.filter((u) => u.name.toLowerCase() !== 'mariage').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
       </div>
       <Card>
         <DataTable<SessionRow> rows={data ?? []} rowKey={(r) => r.id} onRowClick={(r) => nav(`/seances/${r.id}`)}

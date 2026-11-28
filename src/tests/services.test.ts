@@ -1290,3 +1290,16 @@ describe('univers : thème du mode présentation', () => {
     expect((await getUniverse(id))!.present_theme).toBeNull();
   });
 });
+
+describe('séances : mariages exclus de la liste', () => {
+  it('la séance d’un mariage n’apparaît pas avec excludeWeddings', async () => {
+    const W = await import('../services/weddings');
+    const id = await W.createWedding({ partner1: 'Julie', services: 'photo' });
+    const w = (await W.getWedding(id))!;
+    await createSession({ name: 'Iris de printemps' });
+    expect((await listSessions()).some((s) => s.id === w.session_id)).toBe(true);
+    const list = await listSessions({ excludeWeddings: true });
+    expect(list.some((s) => s.id === w.session_id)).toBe(false);
+    expect(list.some((s) => s.name === 'Iris de printemps')).toBe(true);
+  });
+});
