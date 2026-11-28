@@ -12,12 +12,13 @@ import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
 import { useApp } from '../store';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 type Tab = 'declaration' | 'recettes' | 'depenses' | 'annee';
 
 export default function Compta() {
-  const [tab, setTab] = useState<Tab>('declaration');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => (params.get('tab') as Tab) || 'declaration');
   return (
     <>
       <PageHeader title="Compta" subtitle="Micro-entreprise : ce que vous encaissez, ce que vous déclarez à l’URSSAF, ce que vous dépensez. Estimations — à vérifier sur autoentrepreneur.urssaf.fr." />

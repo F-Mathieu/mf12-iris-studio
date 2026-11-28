@@ -130,10 +130,10 @@ export function PageHeader({ title, subtitle, actions, back }: { title: ReactNod
     </div>
   );
 }
-export function Stat({ label, value, sub, accent }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean }) {
+export function Stat({ label, value, sub, accent, onClick }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean; onClick?: () => void }) {
   return (
-    <Card className="px-5 py-4">
-      <div className="text-[11.5px] font-medium tracking-wider text-mist-400 uppercase">{label}</div>
+    <Card className={cx('px-5 py-4', onClick && 'group')} onClick={onClick}>
+      <div className="flex items-center justify-between text-[11.5px] font-medium tracking-wider text-mist-400 uppercase">{label}{onClick && <span className="normal-case opacity-0 transition group-hover:opacity-100">Voir →</span>}</div>
       <div className={cx('mt-2 text-[24px] font-semibold tracking-tight tabular', accent && 'text-gold-400')}>{value}</div>
       {sub && <div className="mt-1 text-[12px] text-mist-400">{sub}</div>}
     </Card>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FilePlus2, ShoppingBag, Trash2 } from 'lucide-react';
 import { PrestationDialog } from '../components/PrestationDialog';
 import { Button, Card, DataTable, Empty, IconButton, Input, PageHeader, SearchInput, Select, useAsync, useConfirm, useDebounced } from '../components/ui';
@@ -24,7 +24,8 @@ export default function Orders() {
 export function OrdersTable({ sessionId }: { sessionId?: string }) {
   const nav = useNavigate();
   const [q, setQ] = useState('');
-  const [f, setF] = useState({ sessionId: sessionId ?? '', status: '', payment: '', from: '', to: '' });
+  const [params] = useSearchParams();
+  const [f, setF] = useState(() => ({ sessionId: sessionId ?? '', status: sessionId ? '' : params.get('status') ?? '', payment: sessionId ? '' : params.get('payment') ?? '', from: sessionId ? '' : params.get('from') ?? '', to: sessionId ? '' : params.get('to') ?? '' }));
   const dq = useDebounced(q);
   const sessions = useAsync(() => (sessionId ? Promise.resolve([]) : listSessions({ includeArchived: true })), []);
   const confirm = useConfirm();

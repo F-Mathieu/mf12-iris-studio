@@ -186,3 +186,15 @@ describe('e-mail du BAT avec RIB', async () => {
     expect(proofMailBody('{bonjour}\n\nVoici le BAT.\n\n{signature}', { ...v, rib })).toBe(`Bonjour Julie,\n\nVoici le BAT.\n\n${rib}\n\nMathieu — MF/1.2`);
   });
 });
+
+describe('tableau de bord : périodes rapides', () => {
+  it('mois, trimestre, année, année dernière, tout', async () => {
+    const { periodRange } = await import('../lib/periods');
+    const d = new Date(2026, 10, 28); // 28/11/2026
+    expect(periodRange('mois', d)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(periodRange('trimestre', d)).toEqual({ from: '2026-10-01', to: '2026-12-31' });
+    expect(periodRange('annee', d)).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(periodRange('annee1', d)).toEqual({ from: '2025-01-01', to: '2025-12-31' });
+    expect(periodRange('tout', d)).toEqual({ from: '', to: '' });
+  });
+});

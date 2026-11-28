@@ -3,7 +3,7 @@ import { irisSource } from '../services/backup';
 import { nextDeclaration } from '../services/compta';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Camera } from 'lucide-react';
-import { Button, Card, CardHeader, Empty, Input, Loading, PageHeader, Select, Stat, useAsync } from '../components/ui';
+import { Button, Card, CardHeader, Empty, Input, Loading, PageHeader, Segmented, Select, Stat, useAsync } from '../components/ui';
 import { BarList, Columns } from '../components/charts';
 import { SessionBadge } from '../components/badges';
 import { dashboard } from '../services/finance';
@@ -13,6 +13,7 @@ import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { cashForecast, reminders, weekAhead, type AgendaItem, type Reminder } from '../services/agenda';
 import { yearSummary } from '../services/compta';
+import { PERIODS, periodRange, type Period } from '../lib/periods';
 import { dismissFollowUp, followUps, sendFollowUp, type FollowUp } from '../services/followups';
 import { act } from '../lib/act';
 import { CheckCircle2, Clock, Mail, X } from 'lucide-react';
@@ -22,7 +23,10 @@ import { cx } from '../components/ui';
 
 export default function Dashboard() {
   const nav = useNavigate();
-  const [f, setF] = useState({ from: '', to: '', sessionId: '' });
+  const [period, setPeriodState] = useState<Period>('annee');
+  const [f, setF] = useState({ ...periodRange('annee'), sessionId: '' });
+  const setPeriod = (p: Period) => { setPeriodState(p); if (p !== 'perso') setF((x) => ({ ...x, ...periodRange(p) })); };
+  const q = (extra: Record<string, string>) => { const u = new URLSearchParams({ ...(f.from ? { from: f.from } : {}), ...(f.to ? { to: f.to } : {}), ...extra }); return u.toString(); };
   const sessions = useAsync(() => listSessions({ includeArchived: true }), []);
   const iris = useAsync(() => irisSource(), []);
   const decl = useAsync(() => nextDeclaration(todayIso()), []);
@@ -38,8 +42,11 @@ export default function Dashboard() {
       <PageHeader title="Tableau de bord" subtitle={new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
         actions={<>
           <Select className="w-56" value={f.sessionId} onChange={(e) => setF({ ...f, sessionId: e.target.value })}><option value="">Toutes les séances</option>{sessions.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-          <Input type="date" className="w-40" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} title="Du" />
-          <Input type="date" className="w-40" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} title="Au" />
+          <Segmented value={period} onChange={setPeriod} options={PERIODS} />
+          {period === 'perso' && <>
+            <Input type="date" className="w-40" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} title="Du" />
+            <Input type="date" className="w-40" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} title="Au" />
+          </>}
         </>} />
       {!data ? <Loading /> : !sessions.data?.length ? (
         <Card><Empty icon={<Camera className="size-5" />} title="Bienvenue dans MF/1.2 Studio" text={iris.data ? 'Vos données de MF12 Iris Studio ont été trouvées sur ce Mac : importez-en une copie pour retrouver séances, clients, catalogue et tarifs (Iris Studio reste intacte).' : 'Commencez par compléter votre catalogue et vos tarifs, puis créez votre première séance.'} action={<div className="flex gap-2">{iris.data && <Button variant="gold" onClick={() => nav('/parametres')}>Importer les données d’Iris Studio</Button>}<Button onClick={() => nav('/catalogue')}>Catalogue</Button><Button onClick={() => nav('/tarifs')}>Tarifs</Button><Button variant="gold" onClick={() => nav('/seances')}>Créer une séance</Button></div>} /></Card>
@@ -57,16 +64,16 @@ export default function Dashboard() {
           {!!fu.data?.length && <FollowUpsCard list={fu.data} onOpen={(l) => nav(l)} reload={fu.reload} />}
           {!!rem.data?.filter((r) => r.group !== 'devis').length && <RemindersCard list={rem.data.filter((r) => r.group !== 'devis')} onOpen={(l) => nav(l)} onAgenda={() => nav('/agenda')} />}
           <div className="grid grid-cols-4 gap-4">
-            <Stat label="Ventes validées" value={eur(data.sales)} accent sub={`${data.orders} commande(s) · panier moyen ${eur(data.avgBasket)}`} />
-            <Stat label="Encaissé" value={eur(data.collected)} sub={`Reste à encaisser ${eur(data.balance)}`} />
-            <Stat label="Marge commerciale" value={eur(data.margin)} sub={data.sales > 0 && data.margin === data.sales ? '⚠ Coûts fournisseurs non renseignés' : `Résultat estimé ${eur(data.result)}`} />
-            <Stat label="Familles" value={data.families} sub={`${data.present} reçue(s) · ${data.sessions} séance(s)`} />
+            <Stat label="Ventes validées" value={eur(data.sales)} accent sub={`${data.orders} commande(s) · panier moyen ${eur(data.avgBasket)}`} onClick={() => nav(`/commandes?${q({ status: 'validee' })}`)} />
+            <Stat label="Encaissé" value={eur(data.collected)} sub={`Reste à encaisser ${eur(data.balance)}`} onClick={() => nav('/compta?tab=recettes')} />
+            <Stat onClick={() => nav('/rentabilite')} label="Marge commerciale" value={eur(data.margin)} sub={data.sales > 0 && data.margin === data.sales ? '⚠ Coûts fournisseurs non renseignés' : `Résultat estimé ${eur(data.result)}`} />
+            <Stat onClick={() => nav('/clients')} label="Familles" value={data.families} sub={`${data.present} reçue(s) · ${data.sessions} séance(s)`} />
           </div>
           <div className="grid grid-cols-4 gap-4">
-            <Stat label="Produits vendus" value={data.itemsSold} />
-            <Stat label="Remises accordées" value={eur(data.discounts)} />
-            <Stat label="À produire" value={data.toProduce} sub="tâches non livrées" />
-            <Stat label="Livrées" value={data.delivered} />
+            <Stat label="Produits vendus" value={data.itemsSold} onClick={() => nav(`/commandes?${q({ status: 'validee' })}`)} />
+            <Stat label="Remises accordées" value={eur(data.discounts)} onClick={() => nav(`/commandes?${q({ status: 'validee' })}`)} />
+            <Stat label="À produire" value={data.toProduce} sub="tâches non livrées" onClick={() => nav('/postproduction?status=open')} />
+            <Stat label="Livrées" value={data.delivered} onClick={() => nav('/postproduction?status=livre')} />
           </div>
           <div className="grid grid-cols-3 gap-5">
             <Card className="col-span-2"><CardHeader title="Ventes par mois" /><div className="px-5 py-5"><Columns data={data.monthly.map((m) => ({ label: m.month.slice(5) + '/' + m.month.slice(2, 4), value: m.sales }))} /></div></Card>
