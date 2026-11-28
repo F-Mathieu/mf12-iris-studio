@@ -49,7 +49,7 @@ export default function Clients() {
   );
 }
 
-function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const nav = useNavigate();
   const confirm = useConfirm();
   const d = useAsync(() => getFamily(id), [id]);

@@ -23,6 +23,7 @@ import { todayIso } from '../lib/ids';
 import { hasPlan, instalmentStatus, schedule } from '../lib/pricing';
 import { ORIENTATION_LABEL } from '../lib/formatsGuide';
 import { act } from '../lib/act';
+import { FamilyDetail } from './Clients';
 
 const ACTIONS: Record<string, string> = { delete_order: 'Commande supprimée', save_draft: 'Brouillon enregistré', validate: 'Commande validée', correction: 'Correction', cancel: 'Annulation', payment_add: 'Règlement ajouté', payment_delete: 'Règlement supprimé', delete_draft: 'Brouillon supprimé', attachment_add: 'Pièce jointe ajoutée', attachment_delete: 'Pièce jointe supprimée',
   bat_ajout: 'BAT ajouté', bat_envoye: 'BAT envoyé', bat_valide: 'BAT validé', bat_corrections: 'BAT : corrections demandées', bat_reouvert: 'BAT rouvert', bat_supprime: 'BAT supprimé',
@@ -38,6 +39,7 @@ export default function OrderDetail() {
   const [planOpen, setPlanOpen] = useState(false);
   const [showInternal, setShowInternal] = useState(false);
   const [photoLine, setPhotoLine] = useState<string | null>(null);
+  const [famOpen, setFamOpen] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false); // cost / margin folded by default
   useEffect(() => setShowInternal(false), [id]); // folded again on every order
   if (d.error) return <ErrorBox error={d.error} />;
@@ -81,7 +83,7 @@ export default function OrderDetail() {
   return (
     <>
       <PageHeader back={() => nav(-1)} title={<>Commande <span className="font-mono text-[28px]">{o.number}</span></>}
-        subtitle={<div className="flex items-center gap-3"><OrderBadge s={o.status} />{o.status === 'validee' && <PayBadge total={o.total_cents} paid={o.paid_cents} />}<span>{[o.contact_first_name, o.family_name].filter(Boolean).join(' ')} · {o.session_name} · {fmtDate(o.validated_at ?? o.created_at)}</span></div>}
+        subtitle={<div className="flex items-center gap-3"><OrderBadge s={o.status} />{o.status === 'validee' && <PayBadge total={o.total_cents} paid={o.paid_cents} />}<button type="button" title="Ouvrir la fiche client" className="underline decoration-mist-500/50 underline-offset-2 hover:text-gold-300" onClick={() => setFamOpen(true)}>{[o.contact_first_name, o.family_name].filter(Boolean).join(' ')}</button><span>{o.session_name} · {fmtDate(o.validated_at ?? o.created_at)}</span></div>}
         actions={<>
           {o.status === 'validee' && <Button icon={<Mail className="size-4" />} onClick={() => sendMail()}>Envoyer par e-mail</Button>}
           {o.status === 'brouillon' && <Button icon={<Mail className="size-4" />} onClick={sendRecap}>Envoyer le récap par e-mail</Button>}
@@ -211,12 +213,13 @@ export default function OrderDetail() {
             )}
           </Card>
           <Card className="px-5 py-4 text-[13px]">
-            <div className="font-medium">{[o.contact_first_name, o.family_name].filter(Boolean).join(' ')}</div>
+            <button type="button" title="Ouvrir la fiche client" className="font-medium hover:text-gold-300" onClick={() => setFamOpen(true)}>{[o.contact_first_name, o.family_name].filter(Boolean).join(' ')} →</button>
             <div className="mt-1 text-mist-400">{[o.contact_first_name, o.family_phone, o.family_email].filter(Boolean).join(' · ')}</div>
             {o.desired_delivery && <div className="mt-2 text-mist-300">Livraison souhaitée : {fmtDate(o.desired_delivery)}</div>}
           </Card>
         </div>
       </div>
+      {famOpen && <FamilyDetail id={o.family_id} onClose={() => setFamOpen(false)} onChanged={d.reload} />}
       {photoLine && (() => {
         const line = cart.items.find((x) => x.key === photoLine);
         return line ? <PhotoPicker familyId={o.family_id} sessionId={o.session_id} line={line} onClose={() => setPhotoLine(null)}
