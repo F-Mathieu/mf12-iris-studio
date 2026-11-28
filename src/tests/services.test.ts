@@ -1280,3 +1280,13 @@ describe('catalogue : photos de produit et catalogues PDF', () => {
     expect((await listProducts(true)).find((p) => p.id === pid)).toMatchObject({ catalog_doc_id: null, catalog_page: null });
   });
 });
+
+describe('univers : thème du mode présentation', () => {
+  it('enregistré et relu', async () => {
+    const { saveUniverse, getUniverse } = await import('../services/universes');
+    const id = await saveUniverse({ name: 'Noël test', present_theme: 'noel' });
+    expect((await getUniverse(id))!.present_theme).toBe('noel');
+    await saveUniverse({ ...(await getUniverse(id))!, present_theme: null });
+    expect((await getUniverse(id))!.present_theme).toBeNull();
+  });
+});

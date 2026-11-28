@@ -417,6 +417,9 @@ CREATE TABLE catalog_docs (
 ALTER TABLE products ADD COLUMN catalog_doc_id TEXT REFERENCES catalog_docs(id) ON DELETE SET NULL;
 ALTER TABLE products ADD COLUMN catalog_page INTEGER;
 `,
+  /* 26 — thème visuel du mode présentation client propre à l’univers (NULL = classique, 'noel'…). */ `
+ALTER TABLE universes ADD COLUMN present_theme TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

@@ -10,6 +10,9 @@ import { useApp } from '../store';
 import { getSession } from '../services/sessions';
 import { listExamples, listStyles } from '../services/catalog';
 import { act } from '../lib/act';
+import { getUniverse } from '../services/universes';
+import { getFamily } from '../services/families';
+import { Garland, Snowfall, themeClass, themeGreeting } from './themes';
 
 /**
  * Client presentation mode. Only this component tree is mounted while active:
@@ -21,20 +24,27 @@ export default function ClientApp() {
   const [switchOpen, setSwitchOpen] = useState(false);
   const pin = settings.client_pin || '1212';
   const s = useAsync(() => getSession(client!.sessionId), [client?.sessionId]);
+  const theme = useAsync(async () => { const id = (s.data as { universe_id?: string | null } | null)?.universe_id; return id ? (await getUniverse(id))?.present_theme ?? null : null; }, [s.data]);
+  const fam = useAsync(async () => (client?.familyId ? (await getFamily(client.familyId))?.family.name ?? null : null), [client?.familyId]);
   if (!client) return null;
+  const t = theme.data ?? null;
+  const greeting = themeGreeting(t);
   return (
-    <div className="flex h-full flex-col bg-ink-950">
+    <div className={cx('relative flex h-full flex-col bg-ink-950', themeClass(t))}>
+      {t === 'noel' && <Snowfall />}
       <header className="drag-region flex h-16 shrink-0 items-center justify-between border-b border-ink-800 pr-6 pl-24">
         <div className="flex items-baseline gap-4">
           <span className="font-display text-[28px] font-semibold text-gold-400">{settings.business_name || 'MF/1.2'}</span>
           <span className="text-[11px] tracking-[0.3em] text-mist-400">STUDIO</span>
           {s.data && <span className="ml-4 text-[13px] text-mist-300">{s.data.name}</span>}
         </div>
+        {greeting && <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 font-display text-[26px] font-semibold text-gold-300 italic">✦ {greeting}{fam.data ? `, famille ${fam.data}` : ''} ✦</div>}
         <div className="no-drag flex items-center gap-1">
           <button className="flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] text-mist-400 hover:bg-ink-800 hover:text-mist-100" onClick={() => setPinFor('switch')}><Users className="size-4" />Changer de client</button>
           <button className="flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] text-mist-400 hover:bg-ink-800 hover:text-mist-100" onClick={() => setPinFor('exit')}><Lock className="size-4" />Quitter la présentation</button>
         </div>
       </header>
+      {t === 'noel' && <Garland />}
       <div className="min-h-0 flex-1 p-6">
         {s.error ? <ErrorBox error={s.error} /> : !s.data ? <Loading /> : client.familyId ? (
           <Configurator key={`${client.familyId}-${client.orderId ?? 'new'}`} mode="client" sessionId={client.sessionId} familyId={client.familyId} registrationId={client.registrationId ?? null} orderId={client.orderId}

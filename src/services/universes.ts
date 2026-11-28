@@ -11,7 +11,7 @@ import type { Stmt } from '../lib/db/types';
 export interface Universe {
   id: string; name: string; description: string | null; default_template_id: string | null;
   brochure_intro: string | null; offers_mail_body: string | null; recap_mail_body: string | null;
-  archived: number; sort: number; created_at: string;
+  archived: number; sort: number; created_at: string; present_theme?: string | null;
   default_template_name?: string | null; sessions_count?: number; styles_count?: number; products_count?: number;
 }
 export type UniverseText = 'brochure_intro' | 'offers_mail_body' | 'recap_mail_body';
@@ -36,7 +36,7 @@ export async function saveUniverse(u: Partial<Universe> & { name: string }): Pro
   const row = {
     name, description: txt(u.description), default_template_id: u.default_template_id || null,
     brochure_intro: txt(u.brochure_intro), offers_mail_body: txt(u.offers_mail_body), recap_mail_body: txt(u.recap_mail_body),
-    archived: u.archived ?? 0,
+    archived: u.archived ?? 0, present_theme: u.present_theme || null,
   };
   if (u.id) { await batch([updateStmt('universes', u.id, row), auditStmt('universe', u.id, 'update', { name })]); return u.id; }
   const id = uid();

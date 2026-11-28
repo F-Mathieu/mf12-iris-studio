@@ -41,3 +41,30 @@ input[type='date']::-webkit-calendar-picker-indicator, input[type='time']::-webk
 .drag-region { -webkit-app-region: drag; }
 .no-drag { -webkit-app-region: no-drag; }
 .tabular { font-variant-numeric: tabular-nums; }
+
+/* ---------- Thèmes du mode présentation client (par univers) */
+.theme-noel {
+  --color-ink-950: #120709;
+  --color-ink-900: #18090c;
+  --color-ink-850: #210d11;
+  --color-ink-800: #2b1216;
+  --color-ink-750: #34161a;
+  --color-ink-700: #451d22;
+  --color-ink-600: #59272d;
+  --color-ink-500: #74363d;
+  --color-mist-400: #b39d8c;
+  --color-mist-300: #d3c2b0;
+  --color-mist-200: #ebdfd0;
+  --color-mist-100: #fbf5ec;
+  --color-gold-300: #f1d9a0;
+  --color-gold-400: #e2c27d;
+  --color-gold-500: #cfa65c;
+  --color-gold-600: #a9823f;
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(140, 22, 32, 0.35), transparent 70%),
+    radial-gradient(ellipse 70% 40% at 50% 100%, rgba(25, 90, 50, 0.28), transparent 70%),
+    #120709 !important;
+}
+.garland-bulb { box-shadow: 0 0 6px 1px currentColor; animation: garland-twinkle 3s ease-in-out infinite; }
+@keyframes garland-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; box-shadow: 0 0 2px 0 currentColor; } }
+@media (prefers-reduced-motion: reduce) { .garland-bulb { animation: none; } }

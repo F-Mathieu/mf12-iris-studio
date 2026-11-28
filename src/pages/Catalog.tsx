@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { BookOpenText, LayoutGrid, Settings2, Copy, Eye, FileUp, ImageOff, ImagePlus, Plus, Star, Trash2 } from 'lucide-react';
 import { PdfViewer } from '../components/PdfViewer';
+import { PRESENT_THEMES } from '../client/themes';
 import { Badge, Button, Card, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { addCatalogDoc, addProductPhotos, deleteCatalogDoc, listCatalogDocs, listProductPhotos, removeProductPhoto, renameCatalogDoc, setProductCover, addExamples, addMedia, CATEGORY_LABEL, deleteExample, duplicateProduct, frameFor, removeProduct, setCoverExample, listExamples, listProducts, listStyles, listVariants, removeVariant, saveProduct, saveStyle, saveVariant, updateExample, type Category, type Product, type Style } from '../services/catalog';
 import { listSupplierProducts } from '../services/suppliers';
@@ -147,7 +148,10 @@ function UniverseEditor({ universe, onClose }: { universe: Partial<Universe>; on
         <Field label="Template tarifaire par défaut" hint="Proposé à la création d’une séance de cet univers.">
           <Select value={x.default_template_id ?? ''} onChange={(e) => setX({ ...x, default_template_id: e.target.value || null })}><option value="">— Aucun —</option>{tpls.data?.map((t) => <option key={t.id} value={t.id}>{t.name}{t.universe_name ? '' : ' (commun)'}</option>)}</Select>
         </Field>
-        <Field label="Description" className="col-span-2"><Input value={x.description ?? ''} onChange={(e) => setX({ ...x, description: e.target.value })} /></Field>
+        <Field label="Description"><Input value={x.description ?? ''} onChange={(e) => setX({ ...x, description: e.target.value })} /></Field>
+        <Field label="Thème du mode présentation" hint="Ambiance de l’écran client pour les séances de cet univers.">
+          <Select value={x.present_theme ?? ''} onChange={(e) => setX({ ...x, present_theme: e.target.value || null })}>{Object.entries(PRESENT_THEMES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+        </Field>
         <div className="col-span-2 text-[12.5px] text-mist-400">Textes propres à l’univers — laissés vides, les textes de Paramètres → Facturation s’appliquent.</div>
         <Field label="Brochure : texte d’introduction" className="col-span-2"><Textarea rows={3} value={x.brochure_intro ?? ''} onChange={(e) => setX({ ...x, brochure_intro: e.target.value })} /></Field>
         <Field label="E-mail « offres de la séance »" className="col-span-2"><Textarea rows={6} value={x.offers_mail_body ?? ''} placeholder={DEFAULT_OFFERS_MAIL} onChange={(e) => setX({ ...x, offers_mail_body: e.target.value })} /></Field>
