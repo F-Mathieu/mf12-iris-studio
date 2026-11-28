@@ -20,6 +20,8 @@ export type AgendaSource = 'event' | 'seance' | 'rdv' | 'mariage' | 'livraison' 
 export interface AgendaItem {
   key: string; source: AgendaSource; kind: string; date: string; end_date?: string | null; time?: string | null; end_time?: string | null;
   title: string; detail?: string | null; link?: string | null; done?: boolean; blocks?: boolean; event?: CalendarEvent;
+  /** Instalments: amount still due. */
+  amount_cents?: number;
 }
 
 export async function saveEvent(e: Partial<CalendarEvent> & { title: string; date: string }): Promise<string> {
@@ -88,7 +90,7 @@ async function dueInstalments(): Promise<AgendaItem[]> {
     const plan = JSON.parse(o.payment_plan) as PaymentPlan;
     return instalmentStatus(schedule(o.total_cents, plan), o.paid, today).filter((i) => i.remaining_cents > 0).map((i) => ({
       key: `p:${o.id}:${i.n}`, source: 'echeance' as const, kind: 'echeance', date: i.date,
-      title: `Échéance ${eur(i.remaining_cents)} — ${o.family}`, detail: `Commande ${o.number}`, link: o.wedding_id ? `/mariages/${o.wedding_id}` : `/commandes/${o.id}`,
+      title: `Échéance ${eur(i.remaining_cents)} — ${o.family}`, detail: `Commande ${o.number}`, amount_cents: i.remaining_cents, link: o.wedding_id ? `/mariages/${o.wedding_id}` : `/commandes/${o.id}`,
     }));
   });
 }
@@ -99,6 +101,23 @@ export async function bookedOn(date: string, exceptWeddingId?: string): Promise<
 }
 
 export interface Reminder { key: string; group: 'livraison' | 'fiche' | 'echeance' | 'devis' | 'bat' | 'rappel'; title: string; date: string; late: boolean; link?: string | null; detail?: string | null }
+
+/** Dashboard « Aujourd’hui / cette semaine »: today and the next 6 days (sessions, sale appointments, weddings, events,
+ * deliveries, instalments), with the week totals. Overdue instalments / deliveries are left to « À faire ». */
+export interface WeekDay { date: string; items: AgendaItem[] }
+export async function weekAhead(today = nowIso().slice(0, 10)) {
+  const to = addDays(today, 6);
+  const items = (await agenda(today, to)).filter((x) => !x.done && x.date >= today && x.date <= to && x.source !== 'devis');
+  const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => addDays(today, i)).map((date) => ({
+    date, items: items.filter((x) => x.date === date || (x.end_date && x.date < date && x.end_date >= date)).sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99')),
+  }));
+  const of = (src: AgendaItem['source']) => items.filter((x) => x.source === src);
+  return {
+    days,
+    totals: { expected_cents: of('echeance').reduce((t, x) => t + (x.amount_cents ?? 0), 0), instalments: of('echeance').length, deliveries: of('livraison').length + items.filter((x) => x.source === 'event' && x.kind === 'livraison').length,
+      appointments: of('rdv').length, sessions: of('seance').length + of('mariage').length },
+  };
+}
 
 /** Dashboard reminders: overdue or soon (deliveries, information sheets, instalments, quotes, agenda reminders). */
 export async function reminders(today = nowIso().slice(0, 10)): Promise<Reminder[]> {

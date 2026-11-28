@@ -1303,3 +1303,22 @@ describe('séances : mariages exclus de la liste', () => {
     expect(list.some((s) => s.name === 'Iris de printemps')).toBe(true);
   });
 });
+
+describe('tableau de bord : cette semaine', () => {
+  it('séance dans 2 jours, RDV de vente aujourd’hui, rien hors de la semaine', async () => {
+    const { weekAhead } = await import('../services/agenda');
+    const x = await setupSale();
+    const today = new Date().toISOString().slice(0, 10);
+    const plus = (n: number) => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    await run('UPDATE sessions SET date=?, start_time=? WHERE id=?', [plus(2), '10:00', x.sid]);
+    await run('UPDATE session_registrations SET appt_date=?, appt_time=? WHERE id=?', [today, '14:30', x.reg.id]);
+    const late = await createSession({ name: 'Plus tard' });
+    await run('UPDATE sessions SET date=? WHERE id=?', [plus(9), late]);
+    const w = await weekAhead(today);
+    expect(w.days).toHaveLength(7);
+    expect(w.days[0].items.map((i) => i.source)).toEqual(['rdv']);
+    expect(w.days[2].items.map((i) => i.title)).toContain('Vente');
+    expect(w.totals).toMatchObject({ appointments: 1, sessions: 1 });
+    expect(w.days.flatMap((d) => d.items).some((i) => i.title === 'Plus tard')).toBe(false);
+  });
+});

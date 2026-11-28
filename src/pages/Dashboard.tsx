@@ -11,7 +11,7 @@ import { listSessions } from '../services/sessions';
 import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
-import { reminders, type Reminder } from '../services/agenda';
+import { reminders, weekAhead, type AgendaItem, type Reminder } from '../services/agenda';
 import { dismissFollowUp, followUps, sendFollowUp, type FollowUp } from '../services/followups';
 import { act } from '../lib/act';
 import { CheckCircle2, Clock, Mail, X } from 'lucide-react';
@@ -28,6 +28,7 @@ export default function Dashboard() {
   const rem = useAsync(() => reminders(), []);
   const fu = useAsync(() => followUps(), []);
   const acts = useAsync(() => requiredActions(), []);
+  const week = useAsync(() => weekAhead(), []);
   const { data } = useAsync(() => dashboard(f), [f.from, f.to, f.sessionId]);
   const upcoming = (sessions.data ?? []).filter((s) => s.status === 'preparation' || s.status === 'active').slice(0, 5);
   return (
@@ -49,6 +50,7 @@ export default function Dashboard() {
             </Card>
           )}
           {acts.data && <ActionsCard data={acts.data} onOpen={(l) => nav(l)} reload={acts.reload} />}
+          {week.data && <WeekCard data={week.data} onOpen={(l) => nav(l)} onAgenda={() => nav('/agenda')} />}
           {!!fu.data?.length && <FollowUpsCard list={fu.data} onOpen={(l) => nav(l)} reload={fu.reload} />}
           {!!rem.data?.filter((r) => r.group !== 'devis').length && <RemindersCard list={rem.data.filter((r) => r.group !== 'devis')} onOpen={(l) => nav(l)} onAgenda={() => nav('/agenda')} />}
           <div className="grid grid-cols-4 gap-4">
@@ -82,6 +84,49 @@ export default function Dashboard() {
 }
 
 const GROUPS: Record<Reminder['group'], string> = { livraison: 'Livraisons', fiche: 'Fiches jour J', echeance: 'Échéances de paiement', devis: 'Devis expirés', bat: 'BAT en attente de validation', rappel: 'Rappels d’agenda' };
+
+const SRC: Partial<Record<AgendaItem['source'], { label: string; dot: string }>> = {
+  seance: { label: 'Séance', dot: 'bg-gold-400' }, rdv: { label: 'RDV vente', dot: 'bg-sky-400' }, mariage: { label: 'Mariage', dot: 'bg-rose-400' },
+  livraison: { label: 'Livraison', dot: 'bg-amber-400' }, echeance: { label: 'Échéance', dot: 'bg-emerald-400' }, event: { label: 'Agenda', dot: 'bg-violet-400' },
+};
+const dayLabel = (d: string, i: number) => (i === 0 ? 'Aujourd’hui' : i === 1 ? 'Demain' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' }));
+
+/** « Cette semaine » : today in full, then the next 6 days, and what the week brings (deliveries, money expected). */
+function WeekCard({ data, onOpen, onAgenda }: { data: Awaited<ReturnType<typeof weekAhead>>; onOpen: (l: string) => void; onAgenda: () => void }) {
+  const { days, totals } = data;
+  const Item = ({ x }: { x: AgendaItem }) => (
+    <button type="button" disabled={!x.link} onClick={() => x.link && onOpen(x.link)} className="flex w-full items-center gap-2.5 rounded px-1 py-1 text-left text-[13px] hover:bg-ink-800 disabled:hover:bg-transparent">
+      <span className="w-11 shrink-0 text-mist-400 tabular">{x.time?.slice(0, 5) ?? ''}</span>
+      <span className={cx('size-2 shrink-0 rounded-full', x.source === 'event' && x.kind === 'livraison' ? SRC.livraison!.dot : SRC[x.source]?.dot ?? 'bg-mist-400')} title={SRC[x.source]?.label} />
+      <span className="min-w-0 flex-1 truncate">{x.title}{x.detail && <span className="text-mist-500"> · {x.detail}</span>}</span>
+    </button>
+  );
+  return (
+    <Card>
+      <CardHeader title="Cette semaine" subtitle="Aujourd’hui et les 6 prochains jours : séances, rendez-vous de vente, mariages, livraisons, échéances."
+        actions={<Button size="sm" variant="ghost" onClick={onAgenda}>Agenda<ArrowRight className="size-3.5" /></Button>} />
+      <div className="grid grid-cols-[1fr_240px] gap-6 px-5 py-4">
+        <div className="space-y-3">
+          {days.map((d, i) => (i === 0 || d.items.length > 0) && (
+            <div key={d.date} className={cx(i === 0 && 'rounded-xl border border-gold-500/30 bg-gold-500/[0.04] p-3')}>
+              <div className={cx('mb-1 text-[11.5px] font-semibold tracking-wider uppercase', i === 0 ? 'text-gold-300' : 'text-mist-400')}>{dayLabel(d.date, i)}{d.items.length > 0 && <span className="ml-2 font-normal normal-case text-mist-500">{d.items.length}</span>}</div>
+              {d.items.length ? d.items.map((x) => <Item key={x.key + d.date} x={x} />) : <div className="px-1 text-[13px] text-mist-400">Rien de prévu aujourd’hui.</div>}
+            </div>
+          ))}
+          {days.slice(1).every((d) => !d.items.length) && <div className="px-1 text-[12.5px] text-mist-500">Rien de prévu les 6 prochains jours.</div>}
+        </div>
+        <div className="space-y-2.5">
+          <div className="rounded-xl bg-ink-800/60 p-3"><div className="text-[11.5px] text-mist-400">Encaissements attendus</div><div className="text-[22px] font-semibold text-emerald-300 tabular">{eur(totals.expected_cents)}</div><div className="text-[11.5px] text-mist-500">{totals.instalments} échéance(s)</div></div>
+          <div className="rounded-xl bg-ink-800/60 p-3"><div className="text-[11.5px] text-mist-400">À livrer</div><div className="text-[22px] font-semibold text-amber-300 tabular">{totals.deliveries}</div></div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl bg-ink-800/60 p-3"><div className="text-[11.5px] text-mist-400">RDV de vente</div><div className="text-[20px] font-semibold tabular">{totals.appointments}</div></div>
+            <div className="rounded-xl bg-ink-800/60 p-3"><div className="text-[11.5px] text-mist-400">Séances / mariages</div><div className="text-[20px] font-semibold tabular">{totals.sessions}</div></div>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 const KIND_TONE: Record<RequiredAction['kind'], 'red' | 'amber' | 'blue' | 'violet' | 'neutral' | 'gold'> = {
   urgent: 'red', sauvegarde: 'red', livraison: 'amber', brouillon: 'gold', fournisseur: 'blue', seance: 'violet',
