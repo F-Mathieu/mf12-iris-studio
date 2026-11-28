@@ -104,7 +104,7 @@ export function PresentDialog({ open, onClose, sessionId: s0, registrationId: r0
         </Field>
         <Field label="Famille (facultatif)" hint="Sans famille : présentation du catalogue uniquement.">
           <Select value={regId || r0 || ''} onChange={(e) => setRegId(e.target.value)}>
-            <option value="">— Catalogue seul —</option>
+            <option value="">— Liste des clients (choisir sur place) —</option>
             {regs.data?.map((r) => <option key={r.id} value={r.id}>{r.family_name}{r.appt_time ? ` · ${r.appt_time}` : ''}</option>)}
           </Select>
         </Field>
