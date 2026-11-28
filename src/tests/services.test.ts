@@ -1322,3 +1322,20 @@ describe('tableau de bord : cette semaine', () => {
     expect(w.days.flatMap((d) => d.items).some((i) => i.title === 'Plus tard')).toBe(false);
   });
 });
+
+describe('tableau de bord : trésorerie à venir', () => {
+  it('échéance en retard, échéances à venir, reste dû sans échéancier', async () => {
+    const { cashForecast } = await import('../services/agenda');
+    const x = await setupSale();
+    const today = new Date().toISOString().slice(0, 10);
+    const minus30 = (() => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 30); return d.toISOString().slice(0, 10); })();
+    const line = (cents: number) => ({ key: uid(), variantId: null, productId: null, category: 'numerique', productName: 'Fichiers', variantName: null, compositionKey: null, qty: 1, unitPriceCents: cents, unitCostCents: 0 });
+    await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), compositions: [], items: [line(30000)], paymentPlan: { count: 3, first_date: minus30, deposit_bp: 0 } }, 'validee');
+    const b = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), compositions: [], items: [line(20000)] }, 'validee');
+    await addPayment(b.id, { amount_cents: 5000, method: 'especes', paid_at: today });
+    const c = await cashForecast(today);
+    expect(c.overdue_cents).toBe(10000);
+    expect(c.overdue_cents + c.d30_cents + c.d60_cents + c.d90_cents).toBe(30000);
+    expect(c).toMatchObject({ no_plan_cents: 15000, no_plan_orders: 1 });
+  });
+});

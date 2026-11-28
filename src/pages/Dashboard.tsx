@@ -11,7 +11,8 @@ import { listSessions } from '../services/sessions';
 import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
-import { reminders, weekAhead, type AgendaItem, type Reminder } from '../services/agenda';
+import { cashForecast, reminders, weekAhead, type AgendaItem, type Reminder } from '../services/agenda';
+import { yearSummary } from '../services/compta';
 import { dismissFollowUp, followUps, sendFollowUp, type FollowUp } from '../services/followups';
 import { act } from '../lib/act';
 import { CheckCircle2, Clock, Mail, X } from 'lucide-react';
@@ -29,6 +30,7 @@ export default function Dashboard() {
   const fu = useAsync(() => followUps(), []);
   const acts = useAsync(() => requiredActions(), []);
   const week = useAsync(() => weekAhead(), []);
+  const money = useAsync(async () => ({ year: await yearSummary(new Date().getFullYear()), cash: await cashForecast() }), []);
   const { data } = useAsync(() => dashboard(f), [f.from, f.to, f.sessionId]);
   const upcoming = (sessions.data ?? []).filter((s) => s.status === 'preparation' || s.status === 'active').slice(0, 5);
   return (
@@ -51,6 +53,7 @@ export default function Dashboard() {
           )}
           {acts.data && <ActionsCard data={acts.data} onOpen={(l) => nav(l)} reload={acts.reload} />}
           {week.data && <WeekCard data={week.data} onOpen={(l) => nav(l)} onAgenda={() => nav('/agenda')} />}
+          {money.data && <MoneyCard data={money.data} onCompta={() => nav('/compta')} onOrders={() => nav('/commandes')} />}
           {!!fu.data?.length && <FollowUpsCard list={fu.data} onOpen={(l) => nav(l)} reload={fu.reload} />}
           {!!rem.data?.filter((r) => r.group !== 'devis').length && <RemindersCard list={rem.data.filter((r) => r.group !== 'devis')} onOpen={(l) => nav(l)} onAgenda={() => nav('/agenda')} />}
           <div className="grid grid-cols-4 gap-4">
@@ -125,6 +128,56 @@ function WeekCard({ data, onOpen, onAgenda }: { data: Awaited<ReturnType<typeof 
         </div>
       </div>
     </Card>
+  );
+}
+
+/** Ceilings of the year (on cash received, with the year-end projection from the schedules) and the money expected at 30 / 60 / 90 days. */
+function MoneyCard({ data, onCompta, onOrders }: { data: { year: Awaited<ReturnType<typeof yearSummary>>; cash: Awaited<ReturnType<typeof cashForecast>> }; onCompta: () => void; onOrders: () => void }) {
+  const { year: y, cash: c } = data;
+  const projected = y.total_cents + c.until_eoy_cents;
+  const gauge = (label: string, ceiling: number, note: string, major?: number) => {
+    const pct = ceiling ? y.total_cents / ceiling : 0, ppct = ceiling ? projected / ceiling : 0;
+    const tone = pct >= 1 ? 'bg-red-400' : pct >= 0.8 ? 'bg-amber-400' : 'bg-gold-400';
+    return (
+      <div>
+        <div className="mb-1 flex items-baseline justify-between text-[13px]"><span>{label}</span><span className="tabular"><b>{eur(y.total_cents)}</b><span className="text-mist-400"> / {eur(ceiling)}</span></span></div>
+        <div className="relative h-2.5 overflow-hidden rounded-full bg-ink-700">
+          <div className="absolute inset-y-0 left-0 bg-mist-400/25" style={{ width: `${Math.min(100, ppct * 100)}%` }} title={`Projection fin d’année : ${eur(projected)}`} />
+          <div className={cx('absolute inset-y-0 left-0', tone)} style={{ width: `${Math.min(100, pct * 100)}%` }} />
+          {major && ceiling && <div className="absolute inset-y-0 w-px bg-red-300/70" style={{ left: `${Math.min(100, (major / ceiling) * 100)}%` }} title={`Seuil majoré ${eur(major)}`} />}
+        </div>
+        <div className={cx('mt-1 text-[11.5px]', pct >= 0.8 || ppct >= 1 ? 'text-amber-300' : 'text-mist-400')}>
+          {Math.round(pct * 100)} % atteint · projection fin d’année {eur(projected)} ({Math.round(ppct * 100)} %){pct >= 1 ? ' — seuil dépassé' : ppct >= 1 ? ' — dépassement probable' : pct >= 0.8 ? ' — seuil proche' : ''} · {note}
+        </div>
+      </div>
+    );
+  };
+  const tile = (label: string, v: number, tone = '', sub?: string, onClick?: () => void) => (
+    <button type="button" disabled={!onClick} onClick={onClick} className="w-full rounded-xl bg-ink-800/60 p-3 text-left enabled:hover:bg-ink-750">
+      <div className="text-[11.5px] text-mist-400">{label}</div><div className={cx('text-[20px] font-semibold tabular', tone)}>{eur(v)}</div>{sub && <div className="text-[11px] text-mist-500">{sub}</div>}
+    </button>
+  );
+  return (
+    <div className="grid grid-cols-2 gap-5">
+      <Card>
+        <CardHeader title={`Seuils ${y.year}`} subtitle="Sur l’encaissé ; partie claire = projection avec les échéances prévues d’ici le 31/12. Valeurs dans Paramètres."
+          actions={<Button size="sm" variant="ghost" onClick={onCompta}>Compta<ArrowRight className="size-3.5" /></Button>} />
+        <div className="space-y-4 px-5 py-4">
+          {gauge('Franchise de TVA', y.vatCeiling, `seuil majoré ${eur(y.vatMajor)}`, y.vatMajor)}
+          {gauge('Plafond micro-entreprise', y.microCeiling, 'prestations de services')}
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title="Trésorerie à venir" subtitle="Échéances restant dues des commandes validées (acomptes, soldes, paiements en plusieurs fois)." />
+        <div className="grid grid-cols-2 gap-2.5 px-5 py-4">
+          {tile('En retard', c.overdue_cents, c.overdue_cents ? 'text-red-300' : '')}
+          {tile('Sous 30 jours', c.d30_cents, 'text-emerald-300')}
+          {tile('De 31 à 60 jours', c.d60_cents)}
+          {tile('De 61 à 90 jours', c.d90_cents)}
+          <div className="col-span-2">{tile('Reste dû sans échéancier', c.no_plan_cents, c.no_plan_cents ? 'text-amber-300' : '', `${c.no_plan_orders} commande(s) validée(s) non soldée(s)`, c.no_plan_orders ? onOrders : undefined)}</div>
+        </div>
+      </Card>
+    </div>
   );
 }
 

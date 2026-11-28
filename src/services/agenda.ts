@@ -80,7 +80,7 @@ export async function agenda(from: string, to: string): Promise<AgendaItem[]> {
 }
 
 /** Unpaid instalments of validated orders (payment schedules: deposit, balance, monthly payments). */
-async function dueInstalments(): Promise<AgendaItem[]> {
+export async function dueInstalments(): Promise<AgendaItem[]> {
   const rows = await sel<{ id: string; number: string; family: string; total_cents: number; payment_plan: string; paid: number; wedding_id: string | null }>(
     `SELECT o.id, o.number, f.name family, o.total_cents, o.payment_plan, (SELECT id FROM weddings w WHERE w.order_id=o.id) wedding_id,
        COALESCE((SELECT sum(amount_cents) FROM payments p WHERE p.order_id=o.id),0) paid
@@ -101,6 +101,21 @@ export async function bookedOn(date: string, exceptWeddingId?: string): Promise<
 }
 
 export interface Reminder { key: string; group: 'livraison' | 'fiche' | 'echeance' | 'devis' | 'bat' | 'rappel'; title: string; date: string; late: boolean; link?: string | null; detail?: string | null }
+
+/** Money still expected: overdue instalments, those due within 30 / 60 / 90 days, until the end of the year,
+ * and the balance of validated orders without payment schedule. */
+export async function cashForecast(today = nowIso().slice(0, 10)) {
+  const items = await dueInstalments();
+  const sum = (f: (d: string) => boolean) => items.filter((x) => f(x.date)).reduce((t, x) => t + (x.amount_cents ?? 0), 0);
+  const d30 = addDays(today, 30), d60 = addDays(today, 60), d90 = addDays(today, 90), eoy = `${today.slice(0, 4)}-12-31`;
+  const noPlan = await one<{ n: number; c: number }>(
+    `SELECT count(*) n, COALESCE(sum(o.total_cents - COALESCE((SELECT sum(amount_cents) FROM payments p WHERE p.order_id=o.id),0)),0) c
+     FROM orders o WHERE o.status='validee' AND o.payment_plan IS NULL AND o.total_cents > COALESCE((SELECT sum(amount_cents) FROM payments p WHERE p.order_id=o.id),0)`);
+  return {
+    overdue_cents: sum((d) => d < today), d30_cents: sum((d) => d >= today && d <= d30), d60_cents: sum((d) => d > d30 && d <= d60), d90_cents: sum((d) => d > d60 && d <= d90),
+    until_eoy_cents: sum((d) => d <= eoy), no_plan_cents: noPlan?.c ?? 0, no_plan_orders: noPlan?.n ?? 0,
+  };
+}
 
 /** Dashboard « Aujourd’hui / cette semaine »: today and the next 6 days (sessions, sale appointments, weddings, events,
  * deliveries, instalments), with the week totals. Overdue instalments / deliveries are left to « À faire ». */
