@@ -68,3 +68,33 @@ input[type='date']::-webkit-calendar-picker-indicator, input[type='time']::-webk
 .garland-bulb { box-shadow: 0 0 6px 1px currentColor; animation: garland-twinkle 3s ease-in-out infinite; }
 @keyframes garland-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; box-shadow: 0 0 2px 0 currentColor; } }
 @media (prefers-reduced-motion: reduce) { .garland-bulb { animation: none; } }
+.theme-fete-meres {
+  --color-ink-950: #160b10; --color-ink-900: #1c0e15; --color-ink-850: #25121b; --color-ink-800: #2f1722; --color-ink-750: #381b29;
+  --color-ink-700: #4a2536; --color-ink-600: #5f3044; --color-ink-500: #7a3e55;
+  --color-mist-400: #c0a0a8; --color-mist-300: #dcc0c6; --color-mist-200: #f0dde1; --color-mist-100: #fdf4f5;
+  --color-gold-300: #f6d3c8; --color-gold-400: #ebb7a8; --color-gold-500: #db998b; --color-gold-600: #b9796c;
+  background: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(214, 120, 150, 0.32), transparent 70%), radial-gradient(ellipse 60% 40% at 50% 100%, rgba(232, 180, 166, 0.16), transparent 70%), #160b10 !important;
+}
+.theme-iris {
+  --color-ink-950: #070a14; --color-ink-900: #0a0e1b; --color-ink-850: #0f1424; --color-ink-800: #141a2e; --color-ink-750: #1a2138;
+  --color-ink-700: #242c49; --color-ink-600: #303a5d; --color-ink-500: #434f79;
+  --color-mist-400: #97a1ba; --color-mist-300: #bcc4d8; --color-mist-200: #dde2ee; --color-mist-100: #f3f5fb;
+  background: radial-gradient(ellipse 70% 50% at 20% 0%, rgba(40, 130, 200, 0.28), transparent 70%), radial-gradient(ellipse 70% 50% at 85% 100%, rgba(120, 80, 200, 0.24), transparent 70%), #070a14 !important;
+}
+.theme-halloween {
+  --color-ink-950: #0d0812; --color-ink-900: #120b19; --color-ink-850: #181021; --color-ink-800: #20152b; --color-ink-750: #281a35;
+  --color-ink-700: #352245; --color-ink-600: #452c59; --color-ink-500: #5b3a74;
+  --color-mist-400: #b2a4c0; --color-mist-300: #d0c4dc; --color-mist-200: #e8def0; --color-mist-100: #faf5fd;
+  --color-gold-300: #ffc98a; --color-gold-400: #f5a04a; --color-gold-500: #e8842a; --color-gold-600: #c2651a;
+  background: radial-gradient(ellipse 80% 45% at 50% 100%, rgba(232, 120, 40, 0.30), transparent 70%), radial-gradient(ellipse 70% 45% at 50% 0%, rgba(120, 60, 180, 0.30), transparent 70%), #0d0812 !important;
+}
+.theme-rentree {
+  --color-ink-950: #0b1210; --color-ink-900: #0f1815; --color-ink-850: #13201c; --color-ink-800: #182822; --color-ink-750: #1d3029;
+  --color-ink-700: #273e35; --color-ink-600: #334e43; --color-ink-500: #446455;
+  --color-mist-400: #a6b8ad; --color-mist-300: #c9d6ce; --color-mist-200: #e4ece6; --color-mist-100: #f6faf6;
+  --color-gold-300: #ffe08a; --color-gold-400: #f7cc50; --color-gold-500: #e8b52e; --color-gold-600: #c39420;
+  background: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(60, 120, 90, 0.30), transparent 70%), #0b1210 !important;
+}
+.theme-heart { animation: heart-beat 2.4s ease-in-out infinite; }
+@keyframes heart-beat { 0%, 100% { opacity: 0.55; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .theme-heart { animation: none; } }
