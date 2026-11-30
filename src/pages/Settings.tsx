@@ -14,7 +14,7 @@ import { fmtDateTime } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
 import { PreviewsUsageCard } from '../components/SessionPhotos';
-import { DEFAULT_PROOF_MAIL } from '../services/proofs';
+import { DEFAULT_PROOF_MAIL, DEFAULT_PROOF_QUOTE_MAIL } from '../services/proofs';
 import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
 import { DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
 import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, WEDDING_VARS } from '../lib/weddingTexts';
@@ -149,6 +149,7 @@ export default function Settings() {
             <Field label="Demande d’avis (questionnaire + lien Google)"><Textarea rows={10} value={v('review_mail') || DEFAULT_REVIEW_MAIL} onChange={(e) => setDraft({ ...draft, review_mail: e.target.value })} /></Field>
             <Field label="Filigrane des BAT" hint="S’applique aux prochains BAT ajoutés. La basse définition reste la vraie protection."><Select value={v('proof_style') || DEFAULT_PROOF_STYLE} onChange={(e) => setDraft({ ...draft, proof_style: e.target.value })}>{Object.entries(PROOF_STYLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
             <Field label="Envoi d’un BAT (bon à tirer)" hint="Variables : {bonjour} {numero} {seance} {liste} {rib} {signature}" className="col-span-2"><Textarea rows={9} value={v('proof_mail') || DEFAULT_PROOF_MAIL} onChange={(e) => setDraft({ ...draft, proof_mail: e.target.value })} /></Field>
+            <Field label="Envoi devis + BAT + RIB" hint="Bouton « Devis + BAT + RIB » d’une commande. Variables : {bonjour} {numero} {devis} {seance} {liste} {rib} {signature}" className="col-span-3"><Textarea rows={12} value={v('proof_quote_mail') || DEFAULT_PROOF_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, proof_quote_mail: e.target.value })} /></Field>
           </div>
         </Card>
         <Card className="col-span-2">

@@ -1339,3 +1339,15 @@ describe('tableau de bord : trésorerie à venir', () => {
     expect(c).toMatchObject({ no_plan_cents: 15000, no_plan_orders: 1 });
   });
 });
+
+describe('BAT : e-mail devis + BAT + RIB', () => {
+  it('demande le devis signé et la confirmation du BAT, mentionne le RIB', async () => {
+    const { proofMailBody, DEFAULT_PROOF_QUOTE_MAIL } = await import('../services/proofs');
+    const body = proofMailBody(DEFAULT_PROOF_QUOTE_MAIL, { bonjour: 'Bonjour Melanie,', numero: '2026-0021', devis: 'D2026-0007', seance: 'Noël', liste: '• Montage explosion', rib: 'Vous trouverez également mon RIB en pièce jointe si vous souhaitez régler par virement.', signature: 'Mathieu', client: 'Melanie Simon', lien_avis: '' });
+    expect(body).toContain('devis D2026-0007');
+    expect(body).toContain('le devis signé');
+    expect(body).toContain('confirmation du BAT');
+    expect(body).toContain('lancer la commande');
+    expect(body).toContain('RIB en pièce jointe');
+  });
+});

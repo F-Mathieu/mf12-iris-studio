@@ -29,6 +29,22 @@ Merci de me confirmer par retour de mail que tout vous convient (cadrage, dispos
 
 {signature}`;
 
+/** E-mail « devis + BAT + RIB » : the order is launched once the signed quote and the BAT approval are received. */
+export const DEFAULT_PROOF_QUOTE_MAIL = `{bonjour}
+
+Vous trouverez ci-joint le devis {devis} ainsi que le BAT (bon à tirer) de votre commande {numero} :
+{liste}
+
+Le BAT est un aperçu en basse définition, filigrané, destiné uniquement à la validation : le tirage final sera bien sûr en haute qualité, sans filigrane.
+
+Pour que je puisse lancer la commande, merci de me retourner :
+• le devis signé (avec la mention « Bon pour accord ») ;
+• votre confirmation du BAT par retour de mail, ou les modifications souhaitées.
+
+{rib}
+
+{signature}`;
+
 /** RIB (bank details) file saved in Paramètres → Facturation (base64 in settings). */
 export async function ribFile(): Promise<{ name: string; bytes: Uint8Array } | null> {
   const s = await getSettings();
@@ -93,7 +109,8 @@ export function proofMailBody(template: string, vars: Record<string, string>): s
 }
 
 /** opts.rib: attach the RIB and add a sentence about paying by bank transfer (amount still due). */
-export async function emailProofs(orderId: string, ids?: string[], opts: { rib?: boolean } = {}): Promise<{ how: MailResult; count: number }> {
+export async function emailProofs(orderId: string, ids?: string[], opts: { rib?: boolean; quote?: boolean } = {}): Promise<{ how: MailResult; count: number; quote?: string }> {
+  if (opts.quote) opts = { ...opts, rib: true }; // with the quote, the RIB is always attached
   const all = (await listProofs(orderId)).filter((p) => (ids ? ids.includes(p.id) : p.status === 'a_envoyer'));
   if (!all.length) throw new Error('Aucun BAT à envoyer.');
   const o = await one<{ number: string; email: string | null; first: string | null; family: string; session: string; due: number }>(
@@ -102,6 +119,14 @@ export async function emailProofs(orderId: string, ids?: string[], opts: { rib?:
   if (!o) throw new Error('Commande introuvable');
   const [s, seller] = await Promise.all([getSettings(), sellerInfo()]);
   const files = await Promise.all(all.map(async (p) => ({ name: `BAT-${o.number}-${slug(p.label)}-v${p.version}.jpg`, bytes: (await proofImage(p.id))! })));
+  let quoteNo = '';
+  if (opts.quote) {
+    const { issueQuote } = await import('./quotes');
+    const { invoicePdf } = await import('../lib/pdf');
+    const q = await issueQuote(orderId);
+    quoteNo = q.row.number;
+    files.unshift({ name: `devis-${q.row.number}-${slug(o.family)}.pdf`, bytes: invoicePdf(q.data) });
+  }
   let rib = '';
   if (opts.rib) {
     const f = await ribFile();
@@ -110,15 +135,17 @@ export async function emailProofs(orderId: string, ids?: string[], opts: { rib?:
     rib = `${f ? 'Vous trouverez également mon RIB en pièce jointe' : `Pour un règlement par virement, voici mon IBAN : ${s.iban!.trim()}`}${f ? ' si vous souhaitez régler par virement' : ''}${o.due > 0 ? ` (reste à régler : ${eur(o.due)}, merci d’indiquer la référence ${o.number} dans le libellé)` : ''}.`;
   }
   const signature = signatureOf(seller);
-  const body = proofMailBody(s.proof_mail || DEFAULT_PROOF_MAIL, { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), numero: o.number, seance: o.session,
+  const body = proofMailBody(opts.quote ? s.proof_quote_mail || DEFAULT_PROOF_QUOTE_MAIL : s.proof_mail || DEFAULT_PROOF_MAIL, { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), numero: o.number, seance: o.session, devis: quoteNo,
     liste: all.map((p) => `• ${p.label}${p.version > 1 ? ` (version ${p.version})` : ''}`).join('\n'), signature, lien_avis: '', rib });
   const how = await composeMail({
-    to: (o.email ?? '').trim(), subject: `BAT à valider — commande ${o.number} — ${o.session}`,
+    to: (o.email ?? '').trim(), subject: opts.quote ? `Devis ${quoteNo} et BAT à valider — commande ${o.number} — ${o.session}` : `BAT à valider — commande ${o.number} — ${o.session}`,
     body, files,
   });
   const today = nowIso().slice(0, 10);
-  await batch([...all.map((p) => updateStmt('proofs', p.id, { status: 'envoye', sent_at: today })), auditStmt('order', orderId, 'bat_envoye', { labels: all.map((p) => p.label), rib: !!opts.rib })]);
-  return { how, count: all.length };
+  const { markQuoteOnRegistration } = await import('./quotes');
+  await batch([...all.map((p) => updateStmt('proofs', p.id, { status: 'envoye', sent_at: today })), auditStmt('order', orderId, 'bat_envoye', { labels: all.map((p) => p.label), rib: !!opts.rib, quote: quoteNo || null }),
+    ...(opts.quote ? [markQuoteOnRegistration(orderId, 'sent')] : [])]);
+  return { how, count: all.length, quote: quoteNo || undefined };
 }
 
 /** BAT sent and still without answer (for « À faire »). */
