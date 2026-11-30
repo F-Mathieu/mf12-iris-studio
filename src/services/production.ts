@@ -3,12 +3,12 @@ import { photosText } from '../lib/photos';
 import { variantCosts } from './suppliers';
 import type { Stmt } from '../lib/db/types';
 
-export type TaskStatus = 'a_realiser' | 'en_cours' | 'montage_termine' | 'fichier_pret' | 'impression_a_commander' | 'commande_fournisseur' | 'recu' | 'livre';
+export type TaskStatus = 'a_realiser' | 'en_cours' | 'montage_termine' | 'attente_validation' | 'fichier_pret' | 'impression_a_commander' | 'commande_fournisseur' | 'recu' | 'livre';
 export const TASK_STATUS: Record<TaskStatus, string> = {
-  a_realiser: 'À réaliser', en_cours: 'En cours', montage_termine: 'Montage terminé', fichier_pret: 'Fichier numérique prêt',
+  a_realiser: 'À réaliser', en_cours: 'En cours', montage_termine: 'Montage terminé', attente_validation: 'En attente validation client', fichier_pret: 'Fichier numérique prêt',
   impression_a_commander: 'Impression à commander', commande_fournisseur: 'Commandé fournisseur', recu: 'Reçu', livre: 'Livré',
 };
-export const DIGITAL_FLOW: TaskStatus[] = ['a_realiser', 'en_cours', 'montage_termine', 'fichier_pret', 'livre'];
+export const DIGITAL_FLOW: TaskStatus[] = ['a_realiser', 'en_cours', 'montage_termine', 'attente_validation', 'fichier_pret', 'livre'];
 export const FULL_FLOW: TaskStatus[] = Object.keys(TASK_STATUS) as TaskStatus[];
 export const flowFor = (hasPrint: boolean) => (hasPrint ? FULL_FLOW : DIGITAL_FLOW);
 

@@ -420,6 +420,22 @@ ALTER TABLE products ADD COLUMN catalog_page INTEGER;
   /* 26 — thème visuel du mode présentation client propre à l’univers (NULL = classique, 'noel'…). */ `
 ALTER TABLE universes ADD COLUMN present_theme TEXT;
 `,
+  /* 27 — postproduction : statut « En attente validation client » (entre Montage terminé et Fichier prêt) ; la contrainte CHECK impose de reconstruire la table. */ `
+CREATE TABLE production_tasks_v27 (
+  id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  composition_id TEXT REFERENCES order_compositions(id) ON DELETE CASCADE,
+  order_item_id TEXT REFERENCES order_items(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('composition','item')),
+  status TEXT NOT NULL DEFAULT 'a_realiser' CHECK (status IN ('a_realiser','en_cours','montage_termine','attente_validation','fichier_pret','impression_a_commander','commande_fournisseur','recu','livre')),
+  notes TEXT, updated_at TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0, rank REAL, deleted_at TEXT
+);
+INSERT INTO production_tasks_v27 (id, order_id, composition_id, order_item_id, kind, status, notes, updated_at, priority, rank, deleted_at)
+  SELECT id, order_id, composition_id, order_item_id, kind, status, notes, updated_at, priority, rank, deleted_at FROM production_tasks;
+DROP TABLE production_tasks;
+ALTER TABLE production_tasks_v27 RENAME TO production_tasks;
+CREATE INDEX idx_pt_order ON production_tasks(order_id);
+CREATE INDEX idx_pt_status ON production_tasks(status);
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

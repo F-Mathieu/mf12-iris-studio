@@ -22,7 +22,7 @@ export function PayBadge({ total, paid }: { total: number; paid: number }) {
   const s = paymentStatus(total, paid);
   return <Badge tone={s === 'paye' ? 'green' : s === 'partiel' ? 'amber' : 'red'}>{PAYMENT_STATUS[s]}</Badge>;
 }
-const TT: Record<TaskStatus, Tone> = { a_realiser: 'neutral', en_cours: 'gold', montage_termine: 'blue', fichier_pret: 'violet', impression_a_commander: 'amber', commande_fournisseur: 'blue', recu: 'green', livre: 'green' };
+const TT: Record<TaskStatus, Tone> = { a_realiser: 'neutral', en_cours: 'gold', montage_termine: 'blue', attente_validation: 'red', fichier_pret: 'violet', impression_a_commander: 'amber', commande_fournisseur: 'blue', recu: 'green', livre: 'green' };
 export const TaskBadge = ({ s }: { s: TaskStatus }) => <Badge tone={TT[s]}>{TASK_STATUS[s]}</Badge>;
 
 /**

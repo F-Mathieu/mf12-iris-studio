@@ -1351,3 +1351,22 @@ describe('BAT : e-mail devis + BAT + RIB', () => {
     expect(body).toContain('RIB en pièce jointe');
   });
 });
+
+describe('postproduction : statut « En attente validation client »', () => {
+  it('accepté par la base, dans le flux numérique, données conservées par la reconstruction de la table', async () => {
+    const { listTasks, setTaskStatus, setTaskPriority, DIGITAL_FLOW, TASK_STATUS } = await import('../services/production');
+    const { MIGRATIONS } = await import('../lib/db/migrations');
+    const { db: getDb } = await import('../lib/db');
+    const x = await setupSale();
+    const comp = { key: uid(), styleId: x.fusion.id, styleName: 'Fusion', irisCount: 2, feeCents: 0, participantIds: [], participantNames: '', instructions: '' };
+    await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), compositions: [comp], items: [] }, 'validee');
+    const [t] = await listTasks({ sessionId: x.sid });
+    await setTaskStatus([t.id], 'attente_validation');
+    await setTaskPriority([t.id], 2);
+    expect(DIGITAL_FLOW.indexOf('attente_validation')).toBe(DIGITAL_FLOW.indexOf('montage_termine') + 1);
+    expect(Object.keys(TASK_STATUS).indexOf('attente_validation')).toBe(Object.keys(TASK_STATUS).indexOf('fichier_pret') - 1);
+    // re-running the rebuild keeps every column
+    await getDb().batch([{ sql: MIGRATIONS[MIGRATIONS.length - 1] }]);
+    expect((await listTasks({ sessionId: x.sid }))[0]).toMatchObject({ id: t.id, status: 'attente_validation', priority: 2 });
+  });
+});
