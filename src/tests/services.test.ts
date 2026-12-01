@@ -437,6 +437,13 @@ describe('orders', () => {
     const nd = await brochureData(nsid);
     expect(nd).toMatchObject({ mode: 'photo', universe: 'Noël', theme: 'noel', intro: null, styles: [] });
     expect(nd.products.filter((p) => p.variants.length).map((p) => p.name)).toEqual(['Tirage photo petit format']);
+    // cover photo chosen for the universe (kept by saveUniverse when the field is not sent)
+    await run("INSERT INTO media (id, mime, thumb, full, width, height, created_at) VALUES ('cov','image/jpeg','data:t','data:image/jpeg;base64,COUVERTURE',10,10,'2026-12-01')");
+    await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel', brochure_cover_media_id: 'cov' });
+    await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel' });
+    expect((await brochureData(nsid)).cover).toBe('data:image/jpeg;base64,COUVERTURE');
+    await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel', brochure_cover_media_id: null });
+    expect((await brochureData(nsid)).cover).not.toBe('data:image/jpeg;base64,COUVERTURE');
     const ntxt = new TextDecoder('latin1').decode(await sessionBrochurePdf(nsid));
     for (const w of ['Vos photos', 'Photos, produits et tarifs', '19,00']) expect(ntxt).toContain(w);
     for (const w of ['ations iris', 'Quel format pour combien', 'Fusion', 'IRIS STUDIO', 'Texte iris']) expect(ntxt).not.toContain(w);

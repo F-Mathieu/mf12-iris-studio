@@ -448,6 +448,9 @@ ALTER TABLE supplier_products ADD COLUMN pack_sku TEXT;
 ALTER TABLE suppliers ADD COLUMN order_shipping_cents INTEGER;
 ALTER TABLE suppliers ADD COLUMN free_shipping_cents INTEGER;
 `,
+  /* 30 — photo de couverture de la brochure des offres, choisie par univers (image de la table media). */ `
+ALTER TABLE universes ADD COLUMN brochure_cover_media_id TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

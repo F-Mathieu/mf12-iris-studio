@@ -17,6 +17,7 @@ export async function addMedia(blob: Blob): Promise<string> {
     [id, 'image/jpeg', img.thumb, img.full, img.width, img.height, nowIso()]);
   return id;
 }
+export const getMediaThumb = async (id: string) => (await one<{ thumb: string }>('SELECT thumb FROM media WHERE id=?', [id]))?.thumb ?? null;
 export const getMediaFull = async (id: string) => (await one<{ full: string }>('SELECT full FROM media WHERE id=?', [id]))?.full ?? null;
 
 /* ---------- styles */
