@@ -12,17 +12,32 @@ export interface CalcProduct {
 export interface CalcSupplier { id: string; name: string; vat_bp: number; order_shipping_cents?: number | null; free_shipping_cents?: number | null }
 /** sheets: total sheets wanted (albums); pack: null = automatic (a box is in the composition). */
 export interface CalcLine { spId: string; qty: number; sheets?: number | null; pack?: boolean | null }
-export interface CalcOptions { vatRecoverable: boolean; labourMinutes?: number; hourlyCents?: number; otherCents?: number; shippingOverride?: Record<string, number | null> }
+export interface CalcOptions { vatRecoverable: boolean; /** 2nd identical personalization (UV, laser, varnish, stamping) at −50 % (supplier rule). */ identicalPerso?: boolean; labourMinutes?: number; hourlyCents?: number; otherCents?: number; shippingOverride?: Record<string, number | null> }
 
 export interface CalcLineResult {
   line: CalcLine; product: CalcProduct; priced: CalcProduct; packAvailable: boolean; packApplied: boolean;
   extraSheets: number; extraProduct: CalcProduct | null; unitHt: number; unitTtc: number; ht: number; ttc: number; missing: string | null;
+  /** −50 % on the 2nd identical personalization (amount HT taken off this line). */ persoDiscountHt: number;
 }
 export interface CalcResult {
   lines: CalcLineResult[];
   shipping: { supplier: CalcSupplier; ht: number; ttc: number; free: boolean; goodsHt: number }[];
   goodsHt: number; goodsTtc: number; shippingHt: number; shippingTtc: number; totalHt: number; totalTtc: number;
   supplierCost: number; labour: number; other: number; cost: number; missing: string[];
+}
+
+/** Personalizations eligible for the « 2nd identical one at −50 % » rule; the key groups the same technique. */
+export function persoKind(p: CalcProduct): string | null {
+  if (!/^option/i.test(p.support ?? '')) return null;
+  const n = p.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (n.includes('interieur')) return null;
+  if (/gravure.*profonde/.test(n)) return 'laser-profonde';
+  if (/gravure/.test(n)) return 'laser';
+  if (/impression uv/.test(n)) return 'uv';
+  if (/vernis/.test(n)) return 'vernis';
+  if (/stamping incolore/.test(n)) return 'stamping-incolore';
+  if (/stamping couleur/.test(n)) return 'stamping-couleur';
+  return null;
 }
 
 /** « Coffret », « Coffret combo »… : with a box in the same order the supplier applies its « pack » prices. */
@@ -56,7 +71,19 @@ export function computeCalc(lines: CalcLine[], products: CalcProduct[], supplier
     if (miss) missing.push(miss.trim());
     const unitHt = (u?.ht ?? 0) + (extraProduct && ue ? ue.ht * extraSheets : 0);
     const unitTtc = (u?.ttc ?? 0) + (extraProduct && ue ? ue.ttc * extraSheets : 0);
-    out.push({ line, product, priced, packAvailable: !!packProduct, packApplied, extraSheets, extraProduct, unitHt, unitTtc, ht: unitHt * line.qty, ttc: unitTtc * line.qty, missing: miss });
+    out.push({ line, product, priced, packAvailable: !!packProduct, packApplied, extraSheets, extraProduct, unitHt, unitTtc, ht: unitHt * line.qty, ttc: unitTtc * line.qty, missing: miss, persoDiscountHt: 0 });
+  }
+  if (o.identicalPerso) {
+    // same personalization twice (album + box, album + replica…): the 2nd one costs half (the cheapest of the first two)
+    const groups = new Map<string, CalcLineResult[]>();
+    for (const r of out) { const k = persoKind(r.product); if (k) groups.set(k, [...(groups.get(k) ?? []), r]); }
+    for (const rs of groups.values()) {
+      const units = rs.flatMap((r) => Array.from({ length: r.line.qty }, () => r)).sort((a, b) => b.unitHt - a.unitHt);
+      const second = units[1];
+      if (!second) continue;
+      const dHt = Math.round(second.unitHt / 2), dTtc = Math.round(second.unitTtc / 2);
+      second.persoDiscountHt += dHt; second.ht -= dHt; second.ttc -= dTtc;
+    }
   }
   // shipping per supplier order: fixed amount (HT, supplier VAT), free from a goods amount (HT)
   const shipping = suppliers.filter((s) => out.some((r) => r.product.supplier_id === s.id)).map((s) => {

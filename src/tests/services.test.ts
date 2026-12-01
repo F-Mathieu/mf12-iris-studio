@@ -140,6 +140,20 @@ describe('migrations & seed', () => {
     expect(priceForCoef(15000, 250)).toBe(37500);
     expect(priceForCoef(15010, 250)).toBe(38000); // rounded up to 5 €
     expect(priceForMarginRate(15000, 6000, 100)).toBe(37500);
+    // 2nd identical personalization −50 % (UV on the album and on the box), interior engraving excluded
+    const { persoKind } = await import('../lib/calc');
+    const opt = (id: string, name: string, support: string, price: number) => ({ id, supplier_id: sup, sku: id, name, support, format: null, finish: null, price_cents: price, price_is_ttc: 0, vat_bp: 2000, discount_bp: 0, unit_shipping_cents: 0 });
+    const extra = [opt('uv1', 'Impression UV', 'Option couverture', 1550), opt('uv2', 'Impression UV (coffret)', 'Option coffret', 1550), opt('gi', 'Gravure au laser intérieur coffret (coffret)', 'Option coffret', 1550)];
+    expect(extra.map(persoKind)).toEqual(['uv', 'uv', null]);
+    const ps = [...d.products, ...extra];
+    const e = computeCalc([{ spId: 'uv1', qty: 1 }, { spId: 'uv2', qty: 1 }, { spId: 'gi', qty: 1 }], ps, d.suppliers, { vatRecoverable: true, identicalPerso: true, shippingOverride: { [sup]: 0 } });
+    expect(e.goodsHt).toBe(1550 + 775 + 1550);
+    expect(computeCalc([{ spId: 'uv1', qty: 3 }], ps, d.suppliers, { vatRecoverable: true, identicalPerso: true, shippingOverride: { [sup]: 0 } }).goodsHt).toBe(1550 * 3 - 775);
+    expect(computeCalc([{ spId: 'uv1', qty: 1 }, { spId: 'uv2', qty: 1 }], ps, d.suppliers, { vatRecoverable: true, shippingOverride: { [sup]: 0 } }).goodsHt).toBe(3100);
+    // catalogue comparison: only variants with a cost or a price
+    const { catalogMargins } = await import('../services/calculator');
+    const [tpl] = await listTemplates();
+    expect(Array.isArray(await catalogMargins(tpl.price_list_id))).toBe(true);
     const saved = await saveCalc({ name: 'Album + coffret', lines: [{ spId: p('A30').id, qty: 1, sheets: 15 }], labourMinutes: 0, otherCents: 0, saleCents: 39000 });
     expect((await loadCalcData()).saved.map((x) => x.name)).toEqual(['Album + coffret']);
     await deleteCalc(saved.id);

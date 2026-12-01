@@ -2,9 +2,12 @@
  * Calculateur : produits fournisseur avec leur prix actuel (base locale) et simulations enregistrées
  * (réglage `calc_saved`, JSON). Réglages : `calc_coef` (×100), `calc_hourly_cents`, `calc_round_cents`.
  */
-import { getSettings, setSetting, uid } from './base';
-import { listSupplierProducts, listSuppliers } from './suppliers';
+import { getSettings, sel, setSetting, uid } from './base';
+import { listSupplierProducts, listSuppliers, variantCosts } from './suppliers';
+import { getPriceItems } from './pricing';
+import { findPrice } from '../lib/pricing';
 import type { CalcLine, CalcProduct, CalcSupplier } from '../lib/calc';
+import { microFromSettings } from '../lib/micro';
 
 export interface CalcSaved { id: string; name: string; lines: CalcLine[]; labourMinutes: number; otherCents: number; saleCents: number | null; savedAt: string }
 
@@ -20,7 +23,7 @@ export async function loadCalcData() {
   return {
     products, suppliers, vatRecoverable: s.vat_recoverable === '1',
     coef: num('calc_coef', 250), hourlyCents: num('calc_hourly_cents', 0), roundCents: s.calc_round_cents === '0' ? 0 : num('calc_round_cents', 500),
-    saved: readSaved(s.calc_saved),
+    saved: readSaved(s.calc_saved), micro: microFromSettings(s),
   };
 }
 
@@ -41,3 +44,18 @@ export async function deleteCalc(id: string) {
 }
 export const setCalcSetting = (k: 'calc_coef' | 'calc_hourly_cents' | 'calc_round_cents', v: number) => setSetting(k, String(v));
 
+
+export interface CatalogMarginRow { variantId: string; product: string; variant: string; category: string; cost: number | null; supplier: string | null; price: number | null }
+/** Catalogue variants of a price template: current price vs real supplier cost (only prices the user entered). */
+export async function catalogMargins(priceListId: string): Promise<CatalogMarginRow[]> {
+  const [costs, items, vs] = await Promise.all([
+    variantCosts(), getPriceItems(priceListId),
+    sel<{ id: string; name: string; product: string; category: string }>(
+      `SELECT v.id, v.name, p.name product, p.category FROM product_variants v JOIN products p ON p.id=v.product_id
+       WHERE v.archived=0 AND p.archived=0 ORDER BY p.name, v.sort, v.name`),
+  ]);
+  return vs.map((v) => {
+    const c = costs.get(v.id);
+    return { variantId: v.id, product: v.product, variant: v.name, category: v.category, cost: c?.cost ?? null, supplier: c?.supplierName || null, price: findPrice(items, 'variant', v.id) };
+  }).filter((r) => r.cost != null || r.price != null);
+}
