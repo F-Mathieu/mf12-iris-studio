@@ -84,7 +84,7 @@ export async function brochureData(sessionId: string, forName?: string | null): 
   const ex = await sel<{ style_id: string; full: string; thumb: string }>('SELECT e.style_id, m.full, m.thumb FROM composition_examples e JOIN media m ON m.id=e.media_id ORDER BY e.sort');
   const products = (await listProducts()).filter((p) => p.active);
   const variants = (await listVariants()).filter((v) => v.active);
-  const media = await sel<{ id: string; thumb: string }>('SELECT m.id, m.thumb FROM media m JOIN products p ON p.media_id=m.id');
+  const media = await sel<{ id: string; thumb: string; full: string }>('SELECT m.id, m.thumb, m.full FROM media m JOIN products p ON p.media_id=m.id');
   const frameCfg = parsePrintFrame(settings.print_frame);
   const frameProduct = frameCfg ? products.find((p) => p.id === frameCfg.frame) : undefined;
   /** Generic price, or the lowest price by number of iris. */
@@ -94,11 +94,16 @@ export async function brochureData(sessionId: string, forName?: string | null): 
     const ps = rows.filter((r) => r.kind === 'variant' && r.ref_id === id && r.enabled).map((r) => r.price_cents);
     return ps.length ? { price: Math.min(...ps), byIris: new Set(ps).size > 1 } : null;
   };
-  const styleOut = await Promise.all(c.styles.map(async (st, i) => {
-    const imgs = ex.filter((e) => e.style_id === styles[i]?.id);
+  // only the creations priced in this session (a Noël session without iris creations gets no iris montages, texts nor format guide)
+  const priced = c.styles.map((st, i) => ({ st, id: styles[i]?.id })).filter((x) => x.st.prices.length);
+  const mode: BrochureData['mode'] = priced.length ? 'iris' : 'photo';
+  const universe = await one<{ name: string; present_theme: string | null; brochure_intro: string | null }>(
+    'SELECT u.name, u.present_theme, u.brochure_intro FROM sessions s JOIN universes u ON u.id=s.universe_id WHERE s.id=?', [sessionId]);
+  const styleOut = await Promise.all(priced.map(async ({ st, id }) => {
+    const imgs = ex.filter((e) => e.style_id === id);
     return { ...st, hero: imgs[0] ? await cropForPdf(imgs[0].full, 1, 1100) : null, thumbs: await Promise.all(imgs.slice(1, 4).map((e) => cropForPdf(e.thumb, 1, 480))) };
   }));
-  const coverSrc = ex.find((e) => styles.some((st) => st.id === e.style_id))?.full;
+  const coverSrc = ex.find((e) => priced.some((x) => x.id === e.style_id))?.full;
   const productOut = await Promise.all(products.filter((p) => p.id !== frameProduct?.id).map(async (p) => {
     const vs = variants.filter((v) => v.product_id === p.id).map((v) => {
       const pr = priceOf(v.id);
@@ -113,12 +118,17 @@ export async function brochureData(sessionId: string, forName?: string | null): 
     }).filter((v): v is NonNullable<typeof v> => !!v);
     const m = media.find((x) => x.id === p.media_id);
     const styleName = p.style_id ? styles.find((st) => st.id === p.style_id)?.name : null;
-    return { category: p.category, name: styleName && !p.name.includes(styleName) ? `${p.name} — ${styleName}` : p.name, description: p.description, image: m ? await cropForPdf(m.thumb, 1, 480) : null, variants: vs };
+    return { category: p.category, name: styleName && !p.name.includes(styleName) ? `${p.name} — ${styleName}` : p.name, description: p.description, image: m ? await cropForPdf(m.thumb, 1, 480) : null, variants: vs, full: vs.length ? m?.full ?? null : null };
   }));
+  // without iris creations, the cover and the illustrations come from the products offered in this session
+  const productCover = mode === 'photo' ? productOut.find((p) => p.full && p.category !== 'numerique')?.full ?? productOut.find((p) => p.full)?.full : null;
   return {
-    brand: c.brand, session: c.session, date: todayIso(), forName: forName ?? null, intro: (await universeText(sessionId, 'brochure_intro')) || null, conditions: c.conditions,
-    cover: coverSrc ? await cropForPdf(coverSrc, 210 / 165, 1600) : null,
-    styles: styleOut, products: productOut, frameName: frameProduct?.name.replace(/^Cadre /, 'cadre ') ?? null, promotions: c.promotions,
+    brand: c.brand, session: c.session, date: todayIso(), forName: forName ?? null, conditions: c.conditions,
+    // the general (iris) text is only a fallback for iris sessions
+    intro: (mode === 'iris' ? await universeText(sessionId, 'brochure_intro') : universe?.brochure_intro?.trim()) || null,
+    mode, universe: universe?.name ?? null, theme: universe?.present_theme ?? null,
+    cover: mode === 'iris' ? (coverSrc ? await cropForPdf(coverSrc, 210 / 165, 1600) : null) : productCover ? await cropForPdf(productCover, 210 / 165, 1600) : null,
+    styles: styleOut, products: productOut.map(({ full: _f, ...p }) => p), frameName: frameProduct?.name.replace(/^Cadre /, 'cadre ') ?? null, promotions: c.promotions,
   };
 }
 export const sessionBrochurePdf = async (sessionId: string, forName?: string | null) => brochurePdf(await brochureData(sessionId, forName));

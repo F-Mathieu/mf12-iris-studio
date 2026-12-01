@@ -424,6 +424,22 @@ describe('orders', () => {
     expect((await brochureData(x.sid)).promotions.map((p) => p.name)).toEqual(['Remise 10 € dès 100 €']);
     await setPromotionInBrochure(secret.id, true);
     expect((await brochureData(x.sid)).promotions).toHaveLength(2);
+    expect(data.mode).toBe('iris');
+    // a Noël session without iris creations: photo brochure (no montages, no iris texts nor format guide)
+    const { saveUniverse } = await import('../services/universes');
+    const { setSetting } = await import('../services/base');
+    await setSetting('brochure_intro', 'Texte iris général');
+    const noel = await saveUniverse({ name: 'Noël', present_theme: 'noel' });
+    const nsid = await createSession({ name: 'Mini-séances de Noël', universe_id: noel });
+    const npl = (await getSession(nsid))!.price_list_id;
+    const nplId = npl ?? (await (async () => { const id = await createTemplate('Tarif Noël', '', undefined, noel); await applyTemplateToSession(nsid, id); return (await getSession(nsid))!.price_list_id!; })());
+    await setPrice(nplId, 'variant', print20.id, 0, 1900);
+    const nd = await brochureData(nsid);
+    expect(nd).toMatchObject({ mode: 'photo', universe: 'Noël', theme: 'noel', intro: null, styles: [] });
+    expect(nd.products.filter((p) => p.variants.length).map((p) => p.name)).toEqual(['Tirage photo petit format']);
+    const ntxt = new TextDecoder('latin1').decode(await sessionBrochurePdf(nsid));
+    for (const w of ['Vos photos', 'Photos, produits et tarifs', '19,00']) expect(ntxt).toContain(w);
+    for (const w of ['ations iris', 'Quel format pour combien', 'Fusion', 'IRIS STUDIO', 'Texte iris']) expect(ntxt).not.toContain(w);
     const { recapMailBody, recapMailSubject } = await import('../lib/invoiceMail');
     expect(recapMailSubject('Gala')).toBe('Votre sélection – Gala – MF/1.2');
     const body = recapMailBody({ firstName: 'Léa', client: 'Léa Martin', number: draft.number, session: 'Gala', total: 9500, signature: 'MF/1.2' });
