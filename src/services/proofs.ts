@@ -2,6 +2,7 @@
  * BAT d'une commande : import du fichier final (tirage, montage), copie filigranée basse définition, envoi par e-mail,
  * réponse du client (validé / corrections), nouvelle version. Une nouvelle version d'un même libellé remplace l'ancienne.
  */
+import type { Stmt } from '../lib/db/types';
 import { auditStmt, batch, getSettings, insertStmt, nowIso, one, sel, uid, updateStmt } from './base';
 import { composeMail, type MailResult } from './mail';
 import { clientName, sellerInfo } from './invoices';
@@ -83,13 +84,30 @@ export async function addProofs(orderId: string, files: { name: string; bytes: U
   return n;
 }
 
+/** Postproduction follows the BAT: sent → « En attente validation client » ; corrections → back « En cours » ;
+ * all BAT validated → « Fichier numérique prêt » (a print task → « Impression à commander »). Only tasks at the matching steps move (never backwards from later steps). */
+const taskMoveStmt = (orderId: string, from: string[], to: string): Stmt => ({
+  sql: `UPDATE production_tasks SET status=?, updated_at=? WHERE order_id=? AND deleted_at IS NULL AND status IN (${from.map(() => '?').join(',')})`,
+  params: [to, nowIso(), orderId, ...from],
+});
+
 export async function setProofStatus(id: string, status: Extract<ProofStatus, 'valide' | 'corrections' | 'a_envoyer'>, comment?: string | null) {
   const p = await one<{ order_id: string; label: string; version: number }>('SELECT order_id, label, version FROM proofs WHERE id=?', [id]);
   if (!p) throw new Error('BAT introuvable');
   await batch([
     updateStmt('proofs', id, { status, comment: comment ?? null, answered_at: status === 'a_envoyer' ? null : nowIso().slice(0, 10) }),
     auditStmt('order', p.order_id, status === 'valide' ? 'bat_valide' : status === 'corrections' ? 'bat_corrections' : 'bat_reouvert', { label: p.label, version: p.version, comment: comment ?? null }),
+    ...(status === 'corrections' ? [taskMoveStmt(p.order_id, ['attente_validation'], 'en_cours')] : []),
   ]);
+  if (status === 'valide') {
+    const pending = await one<{ n: number }>("SELECT count(*) n FROM proofs WHERE order_id=? AND status IN ('envoye','corrections','a_envoyer')", [p.order_id]);
+    if (!pending?.n) await batch([
+      // a print waits to be ordered from the lab, the rest (montage, files) is ready
+      { sql: `UPDATE production_tasks SET status='impression_a_commander', updated_at=? WHERE order_id=? AND deleted_at IS NULL AND status='attente_validation'
+          AND kind='item' AND order_item_id IN (SELECT id FROM order_items WHERE category='impression')`, params: [nowIso(), p.order_id] },
+      taskMoveStmt(p.order_id, ['attente_validation'], 'fichier_pret'),
+    ]);
+  }
 }
 
 /** Deletes a BAT whatever its status (noted in the order history). The e-mail already sent is of course not recalled. */
@@ -144,7 +162,7 @@ export async function emailProofs(orderId: string, ids?: string[], opts: { rib?:
   const today = nowIso().slice(0, 10);
   const { markQuoteOnRegistration } = await import('./quotes');
   await batch([...all.map((p) => updateStmt('proofs', p.id, { status: 'envoye', sent_at: today })), auditStmt('order', orderId, 'bat_envoye', { labels: all.map((p) => p.label), rib: !!opts.rib, quote: quoteNo || null }),
-    ...(opts.quote ? [markQuoteOnRegistration(orderId, 'sent')] : [])]);
+    ...(opts.quote ? [markQuoteOnRegistration(orderId, 'sent')] : []), taskMoveStmt(orderId, ['a_realiser', 'en_cours', 'montage_termine', 'impression_a_commander'], 'attente_validation')]);
   return { how, count: all.length, quote: quoteNo || undefined };
 }
 

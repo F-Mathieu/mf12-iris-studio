@@ -1370,3 +1370,34 @@ describe('postproduction : statut « En attente validation client »', () => {
     expect((await listTasks({ sessionId: x.sid }))[0]).toMatchObject({ id: t.id, status: 'attente_validation', priority: 2 });
   });
 });
+
+describe('postproduction suit le BAT', () => {
+  it('corrections → En cours ; tous les BAT validés → Fichier prêt', async () => {
+    const { listTasks, setTaskStatus } = await import('../services/production');
+    const { setProofStatus } = await import('../services/proofs');
+    const { batch } = await import('../services/base');
+    const x = await setupSale();
+    const comp = { key: uid(), styleId: x.fusion.id, styleName: 'Fusion', irisCount: 2, feeCents: 0, participantIds: [], participantNames: '', instructions: '' };
+    const r = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), compositions: [comp], items: [] }, 'validee');
+    const [t] = await listTasks({ sessionId: x.sid });
+    const now = new Date().toISOString();
+    await batch([{ sql: "INSERT INTO proofs (id, order_id, label, version, file_name, data, status, sent_at, created_at) VALUES ('p1',?,'A',1,'a.jpg','',?,?,?),('p2',?,'B',1,'b.jpg','',?,?,?)", params: [r.id, 'envoye', now.slice(0, 10), now, r.id, 'envoye', now.slice(0, 10), now] }]);
+    await setTaskStatus([t.id], 'attente_validation');
+    await setProofStatus('p1', 'corrections', 'plus clair');
+    expect((await listTasks({ sessionId: x.sid }))[0].status).toBe('en_cours');
+    await setTaskStatus([t.id], 'attente_validation');
+    await setProofStatus('p1', 'valide');
+    expect((await listTasks({ sessionId: x.sid }))[0].status).toBe('attente_validation'); // B still waiting
+    await setProofStatus('p2', 'valide');
+    expect((await listTasks({ sessionId: x.sid }))[0].status).toBe('fichier_pret');
+    // a print item: back to « Impression à commander » once validated
+    const line = { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', compositionKey: null, qty: 1, unitPriceCents: 18900, unitCostCents: 0 };
+    const r2 = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), compositions: [], items: [line] }, 'validee');
+    const t2 = (await listTasks({ sessionId: x.sid })).find((k) => k.order_id === r2.id)!;
+    expect(t2.status).toBe('impression_a_commander');
+    await setTaskStatus([t2.id], 'attente_validation');
+    await batch([{ sql: "INSERT INTO proofs (id, order_id, label, version, file_name, data, status, sent_at, created_at) VALUES ('p3',?,'C',1,'c.jpg','','envoye',?,?)", params: [r2.id, now.slice(0, 10), now] }]);
+    await setProofStatus('p3', 'valide');
+    expect((await listTasks({ sessionId: x.sid })).find((k) => k.id === t2.id)!.status).toBe('impression_a_commander');
+  });
+});
