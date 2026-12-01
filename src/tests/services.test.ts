@@ -109,6 +109,43 @@ describe('migrations & seed', () => {
     expect(parseSupplierCsv('Produit;Prix;Prix TTC (oui/non)\r\nX;10;\r\n').rows[0].errors.join()).toContain('oui ou non');
   });
 
+  it('calculator: album sheets, automatic pack price with a box, free shipping threshold, franchise = TTC, saved calculations', async () => {
+    const { parseSupplierCsv, importSupplierRows, saveSupplier } = await import('../services/suppliers');
+    const { loadCalcData, saveCalc, deleteCalc } = await import('../services/calculator');
+    const { computeCalc, priceForCoef, priceForMarginRate } = await import('../lib/calc');
+    const sup = await saveSupplier({ name: 'Albumier test', vat_bp: 2000, discount_bp: 0, shipping_cents: 0, currency: 'EUR', order_shipping_cents: 1000, free_shipping_cents: 20000 });
+    // invented test prices (real supplier prices never go into the repository)
+    const head = 'Produit;Référence;Support;Format;Finition;Prix;Prix TTC (oui/non);TVA %;Remise %;Livraison;Date;Feuilles incluses;Réf. feuille extra;Réf. prix pack';
+    const rows = ['Album Test;A30;Album;30x30;Lustre;100,00;non;20;;;;12;F30;A30P', 'Album Test;A30P;Album;30x30 Pack;Lustre;80,00;non;20;;;;12;F30;', 'Feuille extra Test;F30;Feuille extra;30x30;Lustre;5,00;non;20;;;;;;', 'Coffret Test;C30;Coffret;30x30;;50,00;non;20;;;;;;'];
+    const parsed = parseSupplierCsv([head, ...rows].join('\r\n'));
+    expect(parsed.rows[0]).toMatchObject({ included_sheets: 12, extra_sku: 'F30', pack_sku: 'A30P' });
+    await importSupplierRows(sup, parsed.rows);
+    const d = await loadCalcData();
+    const p = (sku: string) => d.products.find((x) => x.sku === sku)!;
+    expect(p('A30')).toMatchObject({ included_sheets: 12, extra_sku: 'F30', pack_sku: 'A30P' });
+    const opts = { vatRecoverable: false };
+    // album alone, 15 sheets: 100 + 3×5 = 115 HT → 138 TTC, + 10 € HT shipping (12 TTC) under the 200 € threshold
+    const a = computeCalc([{ spId: p('A30').id, qty: 1, sheets: 15 }], d.products, d.suppliers, opts);
+    expect(a.lines[0]).toMatchObject({ extraSheets: 3, packApplied: false, ht: 11500 });
+    expect([a.goodsTtc, a.shippingHt, a.cost]).toEqual([13800, 1000, 15000]);
+    // with a box: pack price 80 + 15 + box 50 = 145 HT (shipping still due), pack can be forced off
+    const b = computeCalc([{ spId: p('A30').id, qty: 1, sheets: 15 }, { spId: p('C30').id, qty: 1 }], d.products, d.suppliers, opts);
+    expect(b.lines[0].packApplied).toBe(true);
+    expect(b.goodsHt).toBe(14500);
+    expect(computeCalc([{ spId: p('A30').id, qty: 1, sheets: 15, pack: false }, { spId: p('C30').id, qty: 1 }], d.products, d.suppliers, opts).goodsHt).toBe(16500);
+    // 2 albums + box ≥ 200 € HT: free shipping; VAT recoverable → cost = HT; labour counted
+    const c = computeCalc([{ spId: p('A30').id, qty: 2, sheets: 12 }, { spId: p('C30').id, qty: 1 }], d.products, d.suppliers, { vatRecoverable: true, labourMinutes: 90, hourlyCents: 4000 });
+    expect(c.shipping[0]).toMatchObject({ free: true, ht: 0 });
+    expect([c.supplierCost, c.labour, c.cost]).toEqual([21000, 6000, 27000]);
+    expect(priceForCoef(15000, 250)).toBe(37500);
+    expect(priceForCoef(15010, 250)).toBe(38000); // rounded up to 5 €
+    expect(priceForMarginRate(15000, 6000, 100)).toBe(37500);
+    const saved = await saveCalc({ name: 'Album + coffret', lines: [{ spId: p('A30').id, qty: 1, sheets: 15 }], labourMinutes: 0, otherCents: 0, saleCents: 39000 });
+    expect((await loadCalcData()).saved.map((x) => x.name)).toEqual(['Album + coffret']);
+    await deleteCalc(saved.id);
+    expect((await loadCalcData()).saved).toEqual([]);
+  });
+
   it('paper prints + Flybox frame: structure, print_frame setting, CSV import links to the catalogue', async () => {
     const { parsePrintFrame, FRAME_NAME, applyOnelabPaper } = await import('../services/onelab');
     const { getSetting } = await import('../services/base');

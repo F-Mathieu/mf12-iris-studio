@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark } from 'lucide-react';
+import { ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator } from 'lucide-react';
 import { Button, Field, Modal, Select, useAsync, cx } from './ui';
 import { listSessions } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
@@ -24,6 +24,7 @@ const NAV: { title?: string; collapsible?: boolean; items: NavItem[] }[] = [
     { to: '/tarifs', label: 'Templates tarifaires', icon: Tags },
     { to: '/catalogue', label: 'Catalogue', icon: BookOpen },
     { to: '/fournisseurs', label: 'Fournisseurs', icon: Truck },
+    { to: '/calculateur', label: 'Calculateur', icon: Calculator },
   ] },
   { title: 'ADMINISTRATION', collapsible: true, items: [
     { to: '/rentabilite', label: 'Rentabilité', icon: TrendingUp },

@@ -70,7 +70,7 @@ function SupplierDetail({ supplier, onEdit, reload }: { supplier: Supplier; onEd
         <div className="grid grid-cols-5 gap-4 px-5 py-4 text-[13px]">
           <div><div className="text-mist-400">TVA par défaut</div>{bpToPct(supplier.vat_bp)} %</div>
           <div><div className="text-mist-400">Remise par défaut</div>{bpToPct(supplier.discount_bp)} %</div>
-          <div><div className="text-mist-400">Livraison / unité</div>{eur(supplier.shipping_cents)}</div>
+          <div><div className="text-mist-400">Livraison</div>{eur(supplier.shipping_cents)} / unité{supplier.order_shipping_cents != null && <div className="text-[12px] text-mist-400">{eur(supplier.order_shipping_cents)} / commande{supplier.free_shipping_cents != null && ` · offert dès ${eur(supplier.free_shipping_cents)}`}</div>}</div>
           <div><div className="text-mist-400">Délai indicatif</div>{supplier.lead_time || '—'}</div>
           <div>{supplier.website && <a href={supplier.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-gold-300"><Globe className="size-3.5" />Site web</a>}</div>
           {supplier.notes && <div className="col-span-5 text-mist-300">{supplier.notes}</div>}
@@ -125,7 +125,9 @@ function SupplierDialog({ s, onClose, onSaved }: { s: Partial<Supplier>; onClose
         <Field label="Remise par défaut (%)"><Input value={bpToPct(x.discount_bp)} onChange={(e) => setX({ ...x, discount_bp: pctToBp(e.target.value) ?? 0 })} /></Field>
         <Field label="Livraison répartie / unité"><MoneyInput value={x.shipping_cents ?? 0} onChange={(v) => setX({ ...x, shipping_cents: v ?? 0 })} /></Field>
         <Field label="Délai indicatif"><Input value={x.lead_time ?? ''} onChange={(e) => setX({ ...x, lead_time: e.target.value })} placeholder="5 à 7 jours" /></Field>
-        <Field label="Notes" className="col-span-2"><Textarea rows={2} value={x.notes ?? ''} onChange={(e) => setX({ ...x, notes: e.target.value })} /></Field>
+        <Field label="Frais de port / commande (HT)" hint="Utilisé par le calculateur"><MoneyInput value={x.order_shipping_cents ?? null} onChange={(v) => setX({ ...x, order_shipping_cents: v })} /></Field>
+        <Field label="Port offert dès (HT)" hint="Montant de commande"><MoneyInput value={x.free_shipping_cents ?? null} onChange={(v) => setX({ ...x, free_shipping_cents: v })} /></Field>
+        <Field label="Notes" className="col-span-3"><Textarea rows={2} value={x.notes ?? ''} onChange={(e) => setX({ ...x, notes: e.target.value })} /></Field>
       </div>
     </Modal>
   );

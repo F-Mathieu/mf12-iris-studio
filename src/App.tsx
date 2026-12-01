@@ -17,6 +17,7 @@ const Production = lazy(() => import('./pages/Production'));
 const Catalog = lazy(() => import('./pages/Catalog'));
 const Templates = lazy(() => import('./pages/Templates'));
 const Suppliers = lazy(() => import('./pages/Suppliers'));
+const Calculator = lazy(() => import('./pages/Calculator'));
 const Profitability = lazy(() => import('./pages/Profitability'));
 const Documents = lazy(() => import('./pages/Documents'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -52,6 +53,7 @@ function Shell() {
             <Route path="/tarifs" element={<Templates />} />
             <Route path="/tarifs/:id" element={<Templates />} />
             <Route path="/fournisseurs" element={<Suppliers />} />
+            <Route path="/calculateur" element={<Calculator />} />
             <Route path="/rentabilite" element={<Profitability />} />
             <Route path="/compta" element={<Compta />} />
             <Route path="/documents" element={<Documents />} />

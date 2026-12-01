@@ -4,10 +4,14 @@ import { cleanCell, normHeader, parseCsv, parseDate } from '../lib/csv';
 import { parseEuros, pctToBp } from '../lib/money';
 import type { Stmt } from '../lib/db/types';
 
-export interface Supplier { id: string; name: string; contact: string | null; email: string | null; phone: string | null; website: string | null; currency: string; vat_bp: number; discount_bp: number; shipping_cents: number; lead_time: string | null; notes: string | null; archived: number; products_count?: number }
+export interface Supplier { id: string; name: string; contact: string | null; email: string | null; phone: string | null; website: string | null; currency: string; vat_bp: number; discount_bp: number; shipping_cents: number; lead_time: string | null; notes: string | null; archived: number; products_count?: number;
+  /** Shipping billed per supplier order (HT/TTC like the prices) and order amount from which it is free. */
+  order_shipping_cents?: number | null; free_shipping_cents?: number | null }
 export interface SupplierProduct {
   id: string; supplier_id: string; supplier_name: string; name: string; sku: string | null; support: string | null; format: string | null; finish: string | null;
   variant_id: string | null; variant_name: string | null; product_name: string | null; equivalence: 'equivalent' | 'proche'; notes: string | null; archived: number;
+  /** Calculator: sheets included in an album price, SKU of its extra-sheet price and of its « pack » price (album bought with a box). */
+  included_sheets?: number | null; extra_sku?: string | null; pack_sku?: string | null;
   price_cents: number | null; price_is_ttc: number | null; p_vat_bp: number | null; p_discount_bp: number | null; p_shipping_cents: number | null; valid_from: string | null;
   s_vat_bp: number; s_discount_bp: number; s_shipping_cents: number;
 }
@@ -37,7 +41,8 @@ export const listSupplierProducts = (supplierId?: string) =>
 
 export async function saveSupplierProduct(p: Partial<SupplierProduct> & { supplier_id: string; name: string }) {
   const row = { supplier_id: p.supplier_id, name: p.name.trim(), sku: p.sku ?? null, support: p.support ?? null, format: p.format ?? null, finish: p.finish ?? null,
-    variant_id: p.variant_id || null, equivalence: p.equivalence ?? 'equivalent', notes: p.notes ?? null, archived: p.archived ?? 0 };
+    variant_id: p.variant_id || null, equivalence: p.equivalence ?? 'equivalent', notes: p.notes ?? null, archived: p.archived ?? 0,
+    included_sheets: p.included_sheets ?? null, extra_sku: p.extra_sku || null, pack_sku: p.pack_sku || null };
   if (!row.name) throw new Error('Nom du produit fournisseur obligatoire.');
   if (p.id) { await batch([updateStmt('supplier_products', p.id, row)]); return p.id; }
   const id = uid();
@@ -86,7 +91,7 @@ export async function variantCosts(): Promise<Map<string, { cost: number; suppli
   return out;
 }
 
-export const SUPPLIER_CSV_COLUMNS = ['Produit', 'Référence', 'Support', 'Format', 'Finition', 'Prix', 'Prix TTC (oui/non)', 'TVA %', 'Remise %', 'Livraison', 'Date'] as const;
+export const SUPPLIER_CSV_COLUMNS = ['Produit', 'Référence', 'Support', 'Format', 'Finition', 'Prix', 'Prix TTC (oui/non)', 'TVA %', 'Remise %', 'Livraison', 'Date', 'Feuilles incluses', 'Réf. feuille extra', 'Réf. prix pack'] as const;
 
 /** Parses a supplier price CSV. Rows without a valid price are reported, never filled in. */
 export function parseSupplierCsv(text: string) {
@@ -108,6 +113,7 @@ export function parseSupplierCsv(text: string) {
       price_cents: price, price_is_ttc: !['non', 'ht', 'n', '0', 'false'].includes(ttcRaw), vat_bp: g(r, 'TVA %') ? pctToBp(g(r, 'TVA %')) : null,
       discount_bp: g(r, 'Remise %') ? pctToBp(g(r, 'Remise %')) : null, shipping_cents: g(r, 'Livraison') ? parseEuros(g(r, 'Livraison')) : null,
       valid_from: date ?? undefined, errors: g(r, 'Produit') ? errors : ['Nom du produit manquant', ...errors],
+      included_sheets: Number.parseInt(g(r, 'Feuilles incluses'), 10) || null, extra_sku: g(r, 'Réf. feuille extra') || null, pack_sku: g(r, 'Réf. prix pack') || null,
     };
   });
   return { rows, fatal: null as string | null };
@@ -122,15 +128,22 @@ export async function importSupplierRows(supplierId: string, rows: ReturnType<ty
   const variants = await sel<{ id: string; product: string; name: string; preferred: string | null }>(
     'SELECT v.id, p.name product, v.name, v.preferred_supplier_product_id preferred FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.archived=0 AND p.archived=0');
   const norm = (x: string | null | undefined) => (x ?? '').trim().toLowerCase();
+  // only when a single row of the file matches (a grid with 16 « Album 30x30 » must not all link to one catalogue product)
+  const keyOf = (r: { support: string | null; format: string | null }) => `${norm(r.support)}|${norm(formatLabel(r.format))}`;
+  const keyCount = new Map<string, number>();
+  for (const r of rows) if (r.support && r.format) keyCount.set(keyOf(r), (keyCount.get(keyOf(r)) ?? 0) + 1);
   for (const r of rows) {
     if (r.errors.length || r.price_cents == null) { skipped++; continue; }
     let sp = existing.find((e) => (r.sku && e.sku === r.sku) || (!r.sku && e.name === r.name && (e.format ?? '') === (r.format ?? '')));
     let spId = sp?.id;
     if (!spId) {
       spId = uid(); created++;
-      stmts.push(insertStmt('supplier_products', { id: spId, supplier_id: supplierId, name: r.name, sku: r.sku, support: r.support, format: r.format, finish: r.finish, created_at: nowIso() }));
+      stmts.push(insertStmt('supplier_products', { id: spId, supplier_id: supplierId, name: r.name, sku: r.sku, support: r.support, format: r.format, finish: r.finish,
+        included_sheets: r.included_sheets, extra_sku: r.extra_sku, pack_sku: r.pack_sku, created_at: nowIso() }));
+    } else if (r.included_sheets != null || r.extra_sku || r.pack_sku) {
+      stmts.push(updateStmt('supplier_products', spId, { included_sheets: r.included_sheets, extra_sku: r.extra_sku, pack_sku: r.pack_sku }));
     }
-    if (!sp?.variant_id && r.support && r.format) {
+    if (!sp?.variant_id && r.support && r.format && keyCount.get(keyOf(r)) === 1) {
       const v = variants.find((x) => norm(x.product) === norm(r.support) && norm(x.name) === norm(formatLabel(r.format)));
       if (v) {
         stmts.push({ sql: "UPDATE supplier_products SET variant_id=?, equivalence='equivalent' WHERE id=?", params: [v.id, spId] });

@@ -441,6 +441,13 @@ ALTER TABLE orders ADD COLUMN supplier_cost_cents INTEGER;
 ALTER TABLE orders ADD COLUMN supplier_cost_date TEXT;
 ALTER TABLE orders ADD COLUMN supplier_cost_note TEXT;
 `,
+  /* 29 — calculateur : albums (feuilles incluses, feuille supplémentaire, prix pack avec coffret) et frais de port par commande. */ `
+ALTER TABLE supplier_products ADD COLUMN included_sheets INTEGER;
+ALTER TABLE supplier_products ADD COLUMN extra_sku TEXT;
+ALTER TABLE supplier_products ADD COLUMN pack_sku TEXT;
+ALTER TABLE suppliers ADD COLUMN order_shipping_cents INTEGER;
+ALTER TABLE suppliers ADD COLUMN free_shipping_cents INTEGER;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {
