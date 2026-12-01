@@ -15,7 +15,9 @@ import { OrderProofs } from '../components/OrderProofs';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { lightroomList } from '../services/photos';
 import { PhotoLineInfo } from '../components/Configurator';
-import { setDelivery, setInternalNotes, setItemOrientation, setItemPhotos } from '../services/orders';
+import { setDelivery, setInternalNotes, setItemOrientation, setItemPhotos, setOrderSupplierCost } from '../services/orders';
+import { addAttachment } from '../services/attachments';
+import { pickFiles } from '../lib/files';
 import { saveFile, PDF_FILTER } from '../lib/files';
 import { eur, fmtRate, margin } from '../lib/money';
 import { fmtDate, fmtDateTime, slug } from '../lib/format';
@@ -48,7 +50,7 @@ export default function OrderDetail() {
   const balance = o.total_cents - o.paid_cents;
   const plan = hasPlan(cart.paymentPlan) ? instalmentStatus(schedule(o.total_cents, cart.paymentPlan), o.paid_cents, todayIso()) : null;
   const nextDue = plan?.find((x) => x.remaining_cents > 0) ?? null;
-  const m = margin(o.total_cents, o.cost_estimate_cents);
+  const m = margin(o.total_cents, o.supplier_cost_cents ?? o.cost_estimate_cents);
   const pdf = () => act(async () => saveFile(`commande-${o.number}-${slug(o.family_name)}.pdf`, await orderRecapPdf(id), PDF_FILTER), 'Récapitulatif PDF enregistré');
   const invoice = async () => {
     const existing = await activeInvoice(id);
@@ -206,8 +208,9 @@ export default function OrderDetail() {
             </button>
             {showInternal && (
               <div className="space-y-1.5 border-t border-ink-700/70 px-5 py-4 text-[13px]">
-                <div className="flex justify-between"><span className="text-mist-400">Coût fournisseurs estimé</span><span className="tabular">{eur(o.cost_estimate_cents)}</span></div>
-                <div className="flex justify-between"><span className="text-mist-400">Marge commerciale estimée</span><span className="tabular">{eur(m.margin_cents)}</span></div>
+                <div className="flex justify-between"><span className="text-mist-400">Coût fournisseurs estimé</span><span className={o.supplier_cost_cents != null ? 'text-mist-500 line-through tabular' : 'tabular'}>{eur(o.cost_estimate_cents)}</span></div>
+                <SupplierCost orderId={id} o={o} onSaved={d.reload} />
+                <div className="flex justify-between"><span className="text-mist-400">Marge commerciale {o.supplier_cost_cents != null ? 'réelle' : 'estimée'}</span><span className="tabular">{eur(m.margin_cents)}</span></div>
                 <div className="flex justify-between"><span className="text-mist-400">Taux de marque</span><span className="tabular">{fmtRate(m.margin_rate)}</span></div>
               </div>
             )}
@@ -305,5 +308,49 @@ function InternalNotes({ orderId, notes, onSaved }: { orderId: string; notes: st
         </div>
       )}
     </Card>
+  );
+}
+
+/** Real supplier cost of the order, from the supplier invoice (attached to the order): replaces the estimate in margins and accounting. */
+function SupplierCost({ orderId, o, onSaved }: { orderId: string; o: { supplier_cost_cents: number | null; supplier_cost_date: string | null; supplier_cost_note: string | null }; onSaved: () => void }) {
+  const [edit, setEdit] = useState(false);
+  const [cents, setCents] = useState<number | null>(o.supplier_cost_cents);
+  const [date, setDate] = useState(o.supplier_cost_date ?? todayIso());
+  const [note, setNote] = useState(o.supplier_cost_note ?? '');
+  const attach = async () => {
+    const files = await pickFiles([{ name: 'Facture', extensions: ['pdf', 'jpg', 'jpeg', 'png', 'heic'] }], true);
+    if (!files.length) return;
+    await act(async () => { for (const f of files) await addAttachment(orderId, { name: f.name, bytes: f.bytes, kind: 'facture_fournisseur' }); return files.length; }, (n) => `${n} facture(s) fournisseur jointe(s)`);
+    onSaved();
+  };
+  if (!edit) return (
+    <div className="rounded-lg bg-ink-800/60 px-3 py-2">
+      <div className="flex items-center justify-between">
+        <span className="text-mist-400">Coût fournisseur réel</span>
+        {o.supplier_cost_cents != null ? <span className="font-medium text-emerald-300 tabular">{eur(o.supplier_cost_cents)}</span> : <span className="text-mist-500">non saisi</span>}
+      </div>
+      {o.supplier_cost_cents != null && <div className="text-[11.5px] text-mist-500">{[o.supplier_cost_note, o.supplier_cost_date && fmtDate(o.supplier_cost_date)].filter(Boolean).join(' · ')}</div>}
+      <div className="mt-1.5 flex flex-wrap gap-3 text-[12px]">
+        <button type="button" className="text-gold-300 hover:text-gold-200" onClick={() => setEdit(true)}>{o.supplier_cost_cents != null ? 'Modifier' : 'Saisir la facture fournisseur'}</button>
+        <button type="button" className="text-gold-300 hover:text-gold-200" onClick={attach}>Joindre la facture</button>
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-2 rounded-lg bg-ink-800/60 p-3">
+      <div className="text-[12px] text-mist-400">Montant total payé au fournisseur pour cette commande (port compris, TTC en franchise de TVA).</div>
+      <MoneyInput value={cents} onChange={setCents} />
+      <div className="grid grid-cols-2 gap-2">
+        <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} title="Date de la facture" />
+        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Fournisseur (ex. Onelab)" />
+      </div>
+      <div className="flex justify-between">
+        {o.supplier_cost_cents != null ? <Button size="sm" variant="ghost" onClick={() => act(() => setOrderSupplierCost(orderId, { cents: null }), 'Retour au coût estimé').then(() => { setEdit(false); onSaved(); })}>Revenir à l’estimation</Button> : <span />}
+        <div className="flex gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setEdit(false)}>Annuler</Button>
+          <Button size="sm" variant="gold" disabled={cents == null} onClick={() => act(() => setOrderSupplierCost(orderId, { cents, date, note }), 'Coût fournisseur réel enregistré').then(() => { setEdit(false); onSaved(); })}>Enregistrer</Button>
+        </div>
+      </div>
+    </div>
   );
 }

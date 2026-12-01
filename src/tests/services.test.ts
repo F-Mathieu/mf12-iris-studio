@@ -1366,7 +1366,7 @@ describe('postproduction : statut « En attente validation client »', () => {
     expect(DIGITAL_FLOW.indexOf('attente_validation')).toBe(DIGITAL_FLOW.indexOf('montage_termine') + 1);
     expect(Object.keys(TASK_STATUS).indexOf('attente_validation')).toBe(Object.keys(TASK_STATUS).indexOf('fichier_pret') - 1);
     // re-running the rebuild keeps every column
-    await getDb().batch([{ sql: MIGRATIONS[MIGRATIONS.length - 1] }]);
+    await getDb().batch([{ sql: MIGRATIONS[26] }]); // migration 27 = rebuild of production_tasks
     expect((await listTasks({ sessionId: x.sid }))[0]).toMatchObject({ id: t.id, status: 'attente_validation', priority: 2 });
   });
 });
@@ -1399,5 +1399,26 @@ describe('postproduction suit le BAT', () => {
     await batch([{ sql: "INSERT INTO proofs (id, order_id, label, version, file_name, data, status, sent_at, created_at) VALUES ('p3',?,'C',1,'c.jpg','','envoye',?,?)", params: [r2.id, now.slice(0, 10), now] }]);
     await setProofStatus('p3', 'valide');
     expect((await listTasks({ sessionId: x.sid })).find((k) => k.id === t2.id)!.status).toBe('impression_a_commander');
+  });
+});
+
+describe('commande : coût fournisseur réel', () => {
+  it('remplace l’estimation dans la marge, la rentabilité et les dépenses de la compta ; retour possible à l’estimation', async () => {
+    const { setOrderSupplierCost } = await import('../services/orders');
+    const { dashboard, profitability } = await import('../services/finance');
+    const { purchases } = await import('../services/compta');
+    const x = await setupSale();
+    const line = { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', compositionKey: null, qty: 1, unitPriceCents: 18900, unitCostCents: 6000 };
+    const r = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), compositions: [], items: [line] }, 'validee');
+    expect((await profitability(x.sid)).margin_cents).toBe(18900 - 6000);
+    await setOrderSupplierCost(r.id, { cents: 7250, date: '2026-12-01', note: 'Onelab' });
+    const d = (await getOrderDetail(r.id))!.order;
+    expect(d).toMatchObject({ supplier_cost_cents: 7250, supplier_cost_note: 'Onelab' });
+    expect((await profitability(x.sid))).toMatchObject({ margin_cents: 18900 - 7250, supplier_actual_cents: 7250 });
+    expect((await dashboard({ sessionId: x.sid })).margin).toBe(18900 - 7250);
+    const pu = await purchases('2026-12-01', '2026-12-31');
+    expect(pu.supplier.find((p) => p.reference === `commande ${d.number}`)).toMatchObject({ amount_cents: 7250, supplier: 'Onelab', real: 1 });
+    await setOrderSupplierCost(r.id, { cents: null });
+    expect((await profitability(x.sid)).margin_cents).toBe(18900 - 6000);
   });
 });

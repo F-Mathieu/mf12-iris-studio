@@ -4,7 +4,7 @@
  */
 import { auditStmt, batch, insertStmt, nowIso, one, sel, uid, updateStmt } from './base';
 
-export const ATTACHMENT_KINDS = { devis_signe: 'Devis signé', devis: 'Devis (non signé)', mail: 'Échange e-mail', bon_commande: 'Bon de commande', paiement: 'Justificatif de paiement', autre: 'Autre' } as const;
+export const ATTACHMENT_KINDS = { devis_signe: 'Devis signé', devis: 'Devis (non signé)', mail: 'Échange e-mail', bon_commande: 'Bon de commande', facture_fournisseur: 'Facture fournisseur', paiement: 'Justificatif de paiement', autre: 'Autre' } as const;
 export type AttachmentKind = keyof typeof ATTACHMENT_KINDS;
 export interface Attachment { id: string; order_id: string; kind: AttachmentKind; name: string; mime: string; size: number; note: string | null; created_at: string }
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;

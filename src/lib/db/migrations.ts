@@ -436,6 +436,11 @@ ALTER TABLE production_tasks_v27 RENAME TO production_tasks;
 CREATE INDEX idx_pt_order ON production_tasks(order_id);
 CREATE INDEX idx_pt_status ON production_tasks(status);
 `,
+  /* 28 — coût fournisseur réel d’une commande (facture fournisseur, en pièce jointe) : remplace l’estimation dans les marges et la compta. */ `
+ALTER TABLE orders ADD COLUMN supplier_cost_cents INTEGER;
+ALTER TABLE orders ADD COLUMN supplier_cost_date TEXT;
+ALTER TABLE orders ADD COLUMN supplier_cost_note TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

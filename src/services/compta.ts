@@ -106,7 +106,11 @@ export async function purchases(from: string, to: string) {
     `SELECT so.id, substr(COALESCE(so.ordered_at, so.created_at),1,10) date, su.name supplier, so.reference,
        COALESCE(so.actual_cost_cents, so.estimated_cost_cents) + so.shipping_cents amount_cents, (so.actual_cost_cents IS NOT NULL) real
      FROM supplier_orders so JOIN suppliers su ON su.id=so.supplier_id
-     WHERE so.status<>'annulee' AND so.status<>'brouillon' AND substr(COALESCE(so.ordered_at, so.created_at),1,10) BETWEEN ? AND ? ORDER BY date DESC`, [from, to]);
+     WHERE so.status<>'annulee' AND so.status<>'brouillon' AND substr(COALESCE(so.ordered_at, so.created_at),1,10) BETWEEN ? AND ?
+     UNION ALL
+     SELECT o.id, COALESCE(o.supplier_cost_date, substr(o.validated_at,1,10)) date, COALESCE(o.supplier_cost_note, 'Facture fournisseur') supplier, 'commande ' || o.number reference, o.supplier_cost_cents amount_cents, 1 real
+     FROM orders o WHERE o.supplier_cost_cents IS NOT NULL AND o.status<>'annulee' AND COALESCE(o.supplier_cost_date, substr(o.validated_at,1,10)) BETWEEN ? AND ?
+     ORDER BY date DESC`, [from, to, from, to]);
   const session = await sel<{ id: string; date: string; session: string; category: string; label: string | null; amount_cents: number }>(
     `SELECT e.id, COALESCE(e.date, substr(e.created_at,1,10)) date, s.name session, e.category, e.label, e.amount_cents
      FROM session_expenses e JOIN sessions s ON s.id=e.session_id

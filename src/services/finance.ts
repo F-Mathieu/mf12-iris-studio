@@ -22,9 +22,10 @@ export interface Profitability {
 
 /** Profitability of a session. Commercial margin = sales − supplier costs (real if known, otherwise estimated). Not an accounting net profit. */
 export async function profitability(sessionId: string): Promise<Profitability> {
-  const o = await one<{ sales: number; disc: number; sub: number; n: number; est: number }>(
+  const o = await one<{ sales: number; disc: number; sub: number; n: number; est: number; eff: number; real_n: number }>(
     `SELECT COALESCE(sum(total_cents),0) sales, COALESCE(sum(discount_cents),0) disc, COALESCE(sum(subtotal_cents),0) sub, count(*) n,
-       COALESCE(sum(cost_estimate_cents),0) est FROM orders WHERE session_id=? AND status='validee'`, [sessionId]);
+       COALESCE(sum(cost_estimate_cents),0) est, COALESCE(sum(COALESCE(supplier_cost_cents, cost_estimate_cents)),0) eff, count(supplier_cost_cents) real_n
+     FROM orders WHERE session_id=? AND status='validee'`, [sessionId]);
   const paid = await one<{ p: number }>(`SELECT COALESCE(sum(p.amount_cents),0) p FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.session_id=? AND o.status='validee'`, [sessionId]);
   const so = await one<{ actual: number | null; known: number; total: number; ship: number; est: number }>(
     `SELECT sum(actual_cost_cents) actual, count(actual_cost_cents) known, count(*) total, COALESCE(sum(shipping_cents),0) ship, COALESCE(sum(estimated_cost_cents),0) est
@@ -36,7 +37,8 @@ export async function profitability(sessionId: string): Promise<Profitability> {
   const sales = o?.sales ?? 0;
   // Actual supplier cost replaces the estimate for the part already ordered with a known invoice amount.
   const allActual = so && so.total > 0 && so.known === so.total;
-  const supplierCost = (allActual ? (so!.actual ?? 0) + so!.ship : (o?.est ?? 0) + (so?.ship ?? 0));
+  // An order's supplier invoice (real cost entered on the order) replaces its own estimate.
+  const supplierCost = (allActual ? (so!.actual ?? 0) + so!.ship : (o?.eff ?? 0) + (so?.ship ?? 0));
   const margin = sales - supplierCost;
   // Resold goods = articles bought from a supplier (cost > 0): prints, frames… (only used in « mixte » mode).
   const goods = await one<{ g: number }>(`SELECT COALESCE(sum(i.line_total_cents),0) g FROM order_items i JOIN orders o ON o.id=i.order_id
@@ -46,7 +48,7 @@ export async function profitability(sessionId: string): Promise<Profitability> {
   return {
     sales_cents: sales, discounts_cents: o?.disc ?? 0, gross_cents: o?.sub ?? 0, orders: o?.n ?? 0,
     collected_cents: paid?.p ?? 0, balance_cents: sales - (paid?.p ?? 0),
-    supplier_estimated_cents: o?.est ?? 0, supplier_actual_cents: so && so.known ? so.actual : null, supplier_shipping_cents: so?.ship ?? 0,
+    supplier_estimated_cents: o?.est ?? 0, supplier_actual_cents: so && so.known ? so.actual : o?.real_n ? o.eff : null, supplier_shipping_cents: so?.ship ?? 0,
     expenses_cents: expTotal, expenses_without_time_cents: expTotal - time, time_cents: time, expenses,
     margin_cents: margin, result_cents: result, result_with_time_cents: margin - expTotal,
     ca_services_cents: ch.caServices, ca_sales_cents: ch.caSales, social_cents: ch.social, tax_cents: ch.tax, other_charges_cents: ch.other, charges_cents: ch.total,
@@ -67,7 +69,7 @@ export async function dashboard(f: DashboardFilters = {}) {
   if (f.to) { sw.push('s.date<=?'); sp.push(f.to); }
   const SW = sw.length ? 'WHERE ' + sw.join(' AND ') : '';
   const [k, reg, paid, items, styles, supports, prod, ex] = await Promise.all([
-    one<{ orders: number; sales: number; cost: number; discounts: number }>(`SELECT count(*) orders, COALESCE(sum(total_cents),0) sales, COALESCE(sum(cost_estimate_cents),0) cost, COALESCE(sum(discount_cents),0) discounts FROM orders o JOIN sessions s ON s.id=o.session_id WHERE ${W}`, p),
+    one<{ orders: number; sales: number; cost: number; discounts: number }>(`SELECT count(*) orders, COALESCE(sum(total_cents),0) sales, COALESCE(sum(COALESCE(o.supplier_cost_cents, o.cost_estimate_cents)),0) cost, COALESCE(sum(discount_cents),0) discounts FROM orders o JOIN sessions s ON s.id=o.session_id WHERE ${W}`, p),
     one<{ sessions: number; families: number; present: number }>(`SELECT count(DISTINCT s.id) sessions, count(r.id) families,
        sum(CASE WHEN r.appt_status IN ('present','en_cours','termine') THEN 1 ELSE 0 END) present FROM sessions s LEFT JOIN session_registrations r ON r.session_id=s.id ${SW}`, sp),
     one<{ paid: number }>(`SELECT COALESCE(sum(pa.amount_cents),0) paid FROM payments pa JOIN orders o ON o.id=pa.order_id JOIN sessions s ON s.id=o.session_id WHERE ${W}`, p),

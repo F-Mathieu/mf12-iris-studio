@@ -266,7 +266,7 @@ export async function duplicateOrder(id: string): Promise<string> {
 /* ---------- detail & payments */
 export interface Payment { id: string; order_id: string; amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null }
 export async function getOrderDetail(id: string) {
-  const o = await one<OrderRow & { internal_notes: string | null; delivery_link: string | null; delivered_at: string | null; notes: string | null; desired_delivery: string | null; payment_note: string | null; registration_id: string | null; cancelled_at: string | null; cost_estimate_cents: number; family_phone: string | null; family_email: string | null; contact_first_name: string | null; session_date: string | null }>(
+  const o = await one<OrderRow & { internal_notes: string | null; delivery_link: string | null; delivered_at: string | null; notes: string | null; desired_delivery: string | null; payment_note: string | null; registration_id: string | null; cancelled_at: string | null; cost_estimate_cents: number; supplier_cost_cents: number | null; supplier_cost_date: string | null; supplier_cost_note: string | null; family_phone: string | null; family_email: string | null; contact_first_name: string | null; session_date: string | null }>(
     `SELECT o.*, s.name session_name, s.date session_date, f.name family_name, f.phone family_phone, f.email family_email, f.contact_first_name,
        COALESCE((SELECT sum(amount_cents) FROM payments pa WHERE pa.order_id=o.id),0) paid_cents, 0 items_count
      FROM orders o JOIN sessions s ON s.id=o.session_id JOIN families f ON f.id=o.family_id WHERE o.id=?`, [id]);
@@ -278,6 +278,15 @@ export async function getOrderDetail(id: string) {
     sel<{ id: string; action: string; details: string | null; created_at: string }>("SELECT * FROM audit_logs WHERE (entity='order' OR entity='payment') AND entity_id=? ORDER BY created_at DESC", [id]),
   ]);
   return { order: o, cart, payments, discounts, history };
+}
+
+/** Real supplier cost of an order (from the supplier invoice, shipping included); null = back to the estimate. */
+export async function setOrderSupplierCost(orderId: string, d: { cents: number | null; date?: string | null; note?: string | null }) {
+  if (d.cents != null && (!Number.isInteger(d.cents) || d.cents < 0)) throw new Error('Montant invalide.');
+  await batch([
+    updateStmt('orders', orderId, { supplier_cost_cents: d.cents, supplier_cost_date: d.cents == null ? null : d.date || nowIso().slice(0, 10), supplier_cost_note: d.cents == null ? null : d.note?.trim() || null }),
+    auditStmt('order', orderId, 'cout_fournisseur', { cents: d.cents, note: d.note ?? null }),
+  ]);
 }
 
 export async function addPayment(orderId: string, p: { amount_cents: number; method: PaymentMethod; paid_at: string; note?: string | null }) {
