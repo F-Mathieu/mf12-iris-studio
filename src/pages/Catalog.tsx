@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { BookOpenText, LayoutGrid, Settings2, Copy, Eye, FileUp, ImageOff, ImagePlus, Plus, Star, Trash2 } from 'lucide-react';
 import { PdfViewer } from '../components/PdfViewer';
+import { CoverPicker } from '../components/CoverPicker';
 import { PRESENT_THEMES } from '../client/themes';
 import { Badge, Button, Card, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
-import { getMediaThumb } from '../services/catalog';
 import { addCatalogDoc, addProductPhotos, deleteCatalogDoc, listCatalogDocs, listProductPhotos, removeProductPhoto, renameCatalogDoc, setProductCover, addExamples, addMedia, CATEGORY_LABEL, deleteExample, duplicateProduct, frameFor, removeProduct, setCoverExample, listExamples, listProducts, listStyles, listVariants, removeVariant, saveProduct, saveStyle, saveVariant, updateExample, type Category, type Product, type Style } from '../services/catalog';
-import { listSupplierProducts } from '../services/suppliers';
+import { listSupplierProducts, parseVariantCalc, variantCosts } from '../services/suppliers';
+import { clearVariantCalc } from '../services/calculator';
+import { eur } from '../lib/money';
 import { listUniverses, saveUniverse, type Universe } from '../services/universes';
 import { listTemplates } from '../services/pricing';
 import { DEFAULT_OFFERS_MAIL, DEFAULT_RECAP_MAIL } from '../lib/invoiceMail';
@@ -165,29 +167,6 @@ function UniverseEditor({ universe, onClose }: { universe: Partial<Universe>; on
 }
 
 /** Cover photo of the offers brochure: one of the universe's product photos, or a new photo. */
-function CoverPicker({ universeId, value, onChange }: { universeId: string | null; value: string | null; onChange: (id: string | null) => void }) {
-  const prods = useAsync(async () => (universeId ? (await listProducts(false, universeId)).filter((p) => p.media_id && p.thumb && p.universe_ids?.includes(universeId)) : []), [universeId]);
-  const cur = useAsync(async () => (value ? getMediaThumb(value) : null), [value]);
-  return (
-    <div className="col-span-2 rounded-xl border border-ink-700/70 p-3">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="min-w-0"><div className="text-[13px] font-medium">Photo de couverture de la brochure</div>
-          <div className="text-[12px] text-mist-400">Vide : la photo d’un produit de la séance (ou un exemple de création iris) est prise automatiquement.</div></div>
-        <div className="flex shrink-0 gap-2">
-          <Button size="sm" variant="subtle" icon={<ImagePlus className="size-3.5" />} onClick={async () => { const [f] = await pickFiles(IMAGE_FILTER); if (f) { const id = await act(() => addMedia(toBlob(f))); if (id) onChange(id); } }}>Choisir une photo…</Button>
-          {value && <Button size="sm" variant="ghost" onClick={() => onChange(null)}>Retirer</Button>}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {value && cur.data && <img src={cur.data} alt="" className="h-20 w-[102px] rounded-lg object-cover ring-2 ring-gold-400" />}
-        {!!prods.data?.length && <span className="px-1 text-[11.5px] text-mist-400">ou une photo produit :</span>}
-        {prods.data?.map((p) => <button key={p.id} type="button" title={p.name} onClick={() => onChange(p.media_id)}
-          className={cx('overflow-hidden rounded-lg', value === p.media_id ? 'ring-2 ring-gold-400' : 'opacity-75 hover:opacity-100')}><img src={p.thumb!} alt="" className="size-14 object-cover" /></button>)}
-      </div>
-    </div>
-  );
-}
-
 function StylesView({ archived, universe, universes }: { archived: boolean; universe: string; universes: Universe[] }) {
   const common = universe === 'commun';
   const s = useAsync(async () => { const l = await listStyles(archived, common ? null : universe || null); return common ? l.filter((x) => !x.universe_id) : l; }, [archived, universe]);
@@ -403,6 +382,7 @@ function ProductEditor({ product, universes, onClose, onDuplicated }: { product:
   const styles = useAsync(() => listStyles(), []);
   const vs = useAsync(() => (p.id ? listVariants(true).then((v) => v.filter((x) => x.product_id === p.id)) : Promise.resolve([])), [p.id]);
   const sps = useAsync(() => listSupplierProducts(), []);
+  const costs = useAsync(() => variantCosts(), [vs.data]);
   const prints = useAsync(async () => (await listProducts()).filter((x) => x.category === 'impression'), []);
   const [nv, setNv] = useState('');
   const save = async () => { const id = await act(() => saveProduct(p as Product), 'Produit enregistré'); if (id) setP({ ...p, id }); return id; };
@@ -481,6 +461,11 @@ function ProductEditor({ product, universes, onClose, onDuplicated }: { product:
                 <Toggle checked={!!v.active} onChange={(x) => act(() => saveVariant({ ...v, active: x ? 1 : 0 }).then(vs.reload))} />
                 <IconButton title="Supprimer / archiver" onClick={async () => (await confirm({ title: `Retirer la variante « ${v.name} » ?`, text: 'Si elle a déjà été vendue, elle est archivée (historique conservé).' })) && act(() => removeVariant(v.id).then(vs.reload))}><Trash2 className="size-4" /></IconButton>
               </div>
+              {parseVariantCalc(v.calc_json) && (() => { const comp = parseVariantCalc(v.calc_json)!; const c = costs.data?.get(v.id); return (
+                <div className="mt-1.5 flex items-center gap-2 rounded-lg bg-gold-500/10 px-2.5 py-1.5 text-[12px] text-gold-100">
+                  <span className="flex-1">Composition du calculateur{comp.name ? ` « ${comp.name} »` : ''} · {comp.lines.length} produit(s) fournisseur · coût réel actuel <b className="tabular">{c ? eur(c.cost) : 'inconnu (prix fournisseur manquant)'}</b> <span className="text-mist-400">(remplace le fournisseur choisi)</span></span>
+                  <Button size="sm" variant="ghost" onClick={async () => (await confirm({ title: 'Retirer la composition ?', text: 'Le coût reviendra au fournisseur choisi pour cette variante.' })) && act(() => clearVariantCalc(v.id).then(vs.reload))}>Retirer</Button>
+                </div>); })()}
               <div className="mt-1.5 flex items-center gap-2 pl-1"><span className="text-[11px] tracking-wider text-mist-400 uppercase">Univers</span>
                 <UniverseChips value={v.universe_ids} universes={universes} none="comme le produit" onChange={(ids) => act(() => saveVariant({ ...v, universe_ids: ids }).then(vs.reload))} /></div>
               </div>

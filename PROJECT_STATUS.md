@@ -73,5 +73,8 @@
 - Supports d’impression iris : Acrylique 3 mm, Acrylique 5 mm, Alu Dibond, HD Metal Print, en 12 formats (20×20 → 60×90). Option « Cadre gamme 6 » (12 formats). **Aucun prix d’achat dans le code** : ils sont saisis ou importés (CSV) dans Fournisseurs et restent dans la base locale. `applyDataUpgrades()` ne crée que la structure.
 - Import CSV fournisseur : la colonne « Prix TTC (oui/non) » est obligatoire (plus de supposition HT/TTC).
 - Fournisseurs : création + liaison au Catalogue des produits fournisseurs non liés (unitaire ou en masse).
+- Calculateur → « Ajouter au catalogue » : produit (nouveau ou existant) + variante qui garde la composition (`product_variants.calc_json`) ; `variantCosts()` la recalcule avec les prix fournisseur actuels (prix manquant ⇒ coût inconnu, jamais sous-estimé). « Retirer » sur la variante revient au fournisseur choisi. Testé (vitest) + vérifié Playwright.
+- Import CSV fournisseur : bilan (`importWithImpact`) — hausses / baisses des produits connus et prix de vente des templates dont le coût a monté et le coefficient est sous l’objectif (`calc_coef`), bouton « Appliquer ». Testé + vérifié Playwright.
+- Brochure : photo de couverture par séance (Séance → Vue générale), prioritaire sur celle de l’univers. Testé + vérifié Playwright.
 
 - Dépôt public : historique repris à zéro ; documents de travail (tarifs, marges) et prix fournisseurs retirés du dépôt — ils ne doivent jamais y être ajoutés.

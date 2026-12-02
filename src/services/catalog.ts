@@ -7,7 +7,7 @@ export interface Example { id: string; style_id: string; media_id: string; iris_
 export type Category = 'numerique' | 'impression' | 'option';
 export const CATEGORY_LABEL: Record<Category | 'creation', string> = { numerique: 'Numérique', impression: 'Impressions', option: 'Options', creation: 'Créations' };
 export interface Product { id: string; category: Category; name: string; description: string | null; media_id: string | null; style_id: string | null; needs_composition: number; active: number; archived: number; sort: number; universe_ids: string[]; photos_per_unit: number | null; frame_for?: string | null; catalog_doc_id?: string | null; catalog_page?: number | null; thumb?: string | null; style_name?: string | null }
-export interface Variant { id: string; product_id: string; name: string; format: string | null; finish: string | null; extra_cost_cents: number; preferred_supplier_product_id: string | null; active: number; archived: number; sort: number; universe_ids: string[] }
+export interface Variant { id: string; product_id: string; name: string; format: string | null; finish: string | null; extra_cost_cents: number; preferred_supplier_product_id: string | null; active: number; archived: number; sort: number; universe_ids: string[]; /** Calculator composition (cost follows supplier prices). */ calc_json?: string | null }
 
 /* ---------- media */
 export async function addMedia(blob: Blob): Promise<string> {

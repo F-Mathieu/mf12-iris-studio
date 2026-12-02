@@ -160,6 +160,44 @@ describe('migrations & seed', () => {
     expect((await loadCalcData()).saved).toEqual([]);
   });
 
+  it('calculator → catalogue: the variant keeps the composition, its cost follows supplier prices; import summary lists increases and prices to review', async () => {
+    const { parseSupplierCsv, importSupplierRows, saveSupplier } = await import('../services/suppliers');
+    const { saveCalcToCatalog, clearVariantCalc, importWithImpact } = await import('../services/calculator');
+    const { findPrice } = await import('../lib/pricing');
+    const { getPriceItems } = await import('../services/pricing');
+    const sup = await saveSupplier({ name: 'Albumier test 2', vat_bp: 2000, discount_bp: 0, shipping_cents: 0, currency: 'EUR', order_shipping_cents: 1000, free_shipping_cents: null });
+    // invented test prices
+    const head = 'Produit;Référence;Support;Format;Prix;Prix TTC (oui/non);TVA %;Feuilles incluses;Réf. feuille extra';
+    await importSupplierRows(sup, parseSupplierCsv([head, 'Album T;B30;Album;30x30;100,00;non;20;12;G30', 'Feuille T;G30;Feuille extra;30x30;5,00;non;20;;'].join('\r\n')).rows);
+    const spId = (await sel<{ id: string }>("SELECT id FROM supplier_products WHERE sku='B30'"))[0].id;
+    const [tpl] = await listTemplates();
+    await expect(saveCalcToCatalog({ productName: 'Album', variantName: 'x', calc: { lines: [], labourMinutes: 0, otherCents: 0, identicalPerso: true } })).rejects.toThrow();
+    const { productId, variantId } = await saveCalcToCatalog({
+      productName: 'Album mariage', category: 'impression', variantName: '30 × 30 cm · 15 feuilles',
+      calc: { lines: [{ spId, qty: 1, sheets: 15 }], labourMinutes: 0, otherCents: 500, identicalPerso: true }, priceListId: tpl.price_list_id, saleCents: 40000,
+    });
+    expect((await listProducts()).find((p) => p.id === productId)).toMatchObject({ name: 'Album mariage', category: 'impression' });
+    expect((await listVariants()).filter((v) => v.product_id === productId).map((v) => v.name)).toEqual(['30 × 30 cm · 15 feuilles']);
+    expect(findPrice(await getPriceItems(tpl.price_list_id), 'variant', variantId)).toBe(40000);
+    // franchise: (100 + 3×5) HT + 10 shipping HT = 125 HT → 150 TTC, + 5 € other costs
+    expect((await variantCosts()).get(variantId)).toMatchObject({ cost: 15500, supplierId: sup, composed: true });
+    // new grid: album 100 → 150 HT, sheet 5 → 4; the variant cost follows and the summary flags the price
+    const rep = await importWithImpact(sup, parseSupplierCsv([head, 'Album T;B30;Album;30x30;150,00;non;20;12;G30', 'Feuille T;G30;Feuille extra;30x30;4,00;non;20;;'].join('\r\n')).rows);
+    expect(rep.changes.map((c) => [c.name, c.before, c.after])).toEqual([['Album T', 10000, 15000], ['Feuille T', 500, 400]]);
+    expect((await variantCosts()).get(variantId)?.cost).toBe(21140); // (150 + 3×4 + 10) HT = 172 → 206,40 TTC + 5
+    const row = rep.rows.find((r) => r.variantId === variantId)!;
+    expect(row).toMatchObject({ before: 15500, price: 40000, template: tpl.name });
+    expect(row.after).toBe((await variantCosts()).get(variantId)!.cost);
+    expect(row.coefX100! < 250).toBe(true);
+    expect(row.conseil % 500).toBe(0);
+    expect(row.conseil >= row.after * 2.5).toBe(true);
+    // existing variant updated with a new composition; removing it gives back the supplier cost (none here)
+    await saveCalcToCatalog({ productId, variantId, variantName: '', calc: { lines: [{ spId, qty: 1, sheets: 12 }], labourMinutes: 0, otherCents: 0, identicalPerso: true } });
+    expect((await listVariants()).filter((v) => v.product_id === productId)).toHaveLength(1);
+    await clearVariantCalc(variantId);
+    expect((await variantCosts()).has(variantId)).toBe(false);
+  });
+
   it('paper prints + Flybox frame: structure, print_frame setting, CSV import links to the catalogue', async () => {
     const { parsePrintFrame, FRAME_NAME, applyOnelabPaper } = await import('../services/onelab');
     const { getSetting } = await import('../services/base');
@@ -444,6 +482,15 @@ describe('orders', () => {
     expect((await brochureData(nsid)).cover).toBe('data:image/jpeg;base64,COUVERTURE');
     await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel', brochure_cover_media_id: null });
     expect((await brochureData(nsid)).cover).not.toBe('data:image/jpeg;base64,COUVERTURE');
+    // cover chosen for the session: first, before the universe's one
+    await run("INSERT INTO media (id, mime, thumb, full, width, height, created_at) VALUES ('scov','image/jpeg','data:t','data:image/jpeg;base64,SEANCE',10,10,'2026-12-01')");
+    const { setSessionBrochureCover } = await import('../services/sessions');
+    await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel', brochure_cover_media_id: 'cov' });
+    await setSessionBrochureCover(nsid, 'scov');
+    expect((await brochureData(nsid)).cover).toBe('data:image/jpeg;base64,SEANCE');
+    await setSessionBrochureCover(nsid, null);
+    expect((await brochureData(nsid)).cover).toBe('data:image/jpeg;base64,COUVERTURE');
+    await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel', brochure_cover_media_id: null });
     const ntxt = new TextDecoder('latin1').decode(await sessionBrochurePdf(nsid));
     for (const w of ['Vos photos', 'Photos, produits et tarifs', '19,00']) expect(ntxt).toContain(w);
     for (const w of ['ations iris', 'Quel format pour combien', 'Fusion', 'IRIS STUDIO', 'Texte iris']) expect(ntxt).not.toContain(w);

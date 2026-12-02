@@ -451,6 +451,11 @@ ALTER TABLE suppliers ADD COLUMN free_shipping_cents INTEGER;
   /* 30 — photo de couverture de la brochure des offres, choisie par univers (image de la table media). */ `
 ALTER TABLE universes ADD COLUMN brochure_cover_media_id TEXT;
 `,
+  /* 31 — composition du calculateur liée à une variante du catalogue (coût recalculé avec les prix fournisseur actuels) ;
+     photo de couverture de la brochure choisie par séance (prioritaire sur celle de l’univers). */ `
+ALTER TABLE product_variants ADD COLUMN calc_json TEXT;
+ALTER TABLE sessions ADD COLUMN brochure_cover_media_id TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

@@ -10,6 +10,7 @@ export interface Session {
   id: string; name: string; date: string | null; start_time: string | null; end_time: string | null;
   location: string | null; organizer: string | null; description: string | null; status: SessionStatus;
   price_list_id: string | null; slot_minutes: number; slot_capacity: number; universe_id: string | null; created_at: string; updated_at: string;
+  /** Brochure cover photo of this session (media id), before the universe's one. */ brochure_cover_media_id?: string | null;
 }
 export interface SessionRow extends Session {
   registrations: number; orders: number; sales_cents: number; price_list_name: string | null; universe_name: string | null;
@@ -67,6 +68,9 @@ export async function updateSession(id: string, input: Partial<SessionInput>) {
   if ('name' in rest && !String(rest.name ?? '').trim()) throw new Error('Le nom de la séance est obligatoire.');
   await batch([updateStmt('sessions', id, { ...rest, updated_at: nowIso() }), auditStmt('session', id, 'update', rest)]);
 }
+
+export const setSessionBrochureCover = (id: string, mediaId: string | null) =>
+  batch([updateStmt('sessions', id, { brochure_cover_media_id: mediaId, updated_at: nowIso() }), auditStmt('session', id, 'brochure_cover', { mediaId })]);
 
 /** Applies a template: creates a NEW session-specific copy. Existing orders keep their own price snapshots. */
 export async function applyTemplateToSession(sessionId: string, templateId: string) {

@@ -100,6 +100,9 @@ export async function brochureData(sessionId: string, forName?: string | null): 
   const universe = await one<{ name: string; present_theme: string | null; brochure_intro: string | null; cover: string | null }>(
     `SELECT u.name, u.present_theme, u.brochure_intro, m.full cover FROM sessions s JOIN universes u ON u.id=s.universe_id
      LEFT JOIN media m ON m.id=u.brochure_cover_media_id WHERE s.id=?`, [sessionId]);
+  // the session's own cover photo comes first, then the universe's
+  const sessionCover = (await one<{ full: string }>('SELECT m.full FROM sessions s JOIN media m ON m.id=s.brochure_cover_media_id WHERE s.id=?', [sessionId]))?.full ?? null;
+  const chosenCover = sessionCover ?? universe?.cover ?? null;
   const styleOut = await Promise.all(priced.map(async ({ st, id }) => {
     const imgs = ex.filter((e) => e.style_id === id);
     return { ...st, hero: imgs[0] ? await cropForPdf(imgs[0].full, 1, 1100) : null, thumbs: await Promise.all(imgs.slice(1, 4).map((e) => cropForPdf(e.thumb, 1, 480))) };
@@ -129,7 +132,7 @@ export async function brochureData(sessionId: string, forName?: string | null): 
     intro: (mode === 'iris' ? await universeText(sessionId, 'brochure_intro') : universe?.brochure_intro?.trim()) || null,
     mode, universe: universe?.name ?? null, theme: universe?.present_theme ?? null,
     // the photo chosen for the universe wins; otherwise a creation example (iris) or a product photo
-    cover: universe?.cover ? await cropForPdf(universe.cover, 210 / 165, 1600) : mode === 'iris' ? (coverSrc ? await cropForPdf(coverSrc, 210 / 165, 1600) : null) : productCover ? await cropForPdf(productCover, 210 / 165, 1600) : null,
+    cover: chosenCover ? await cropForPdf(chosenCover, 210 / 165, 1600) : mode === 'iris' ? (coverSrc ? await cropForPdf(coverSrc, 210 / 165, 1600) : null) : productCover ? await cropForPdf(productCover, 210 / 165, 1600) : null,
     styles: styleOut, products: productOut.map(({ full: _f, ...p }) => p), frameName: frameProduct?.name.replace(/^Cadre /, 'cadre ') ?? null, promotions: c.promotions,
   };
 }

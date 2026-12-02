@@ -7,12 +7,13 @@ import { RegistrationsPanel } from '../components/Registrations';
 import { SessionPhotos } from '../components/SessionPhotos';
 import { Planning } from '../components/Planning';
 import { PriceListEditor } from '../components/PriceListEditor';
+import { CoverPicker } from '../components/CoverPicker';
 import { PresentDialog } from '../components/Layout';
 import { SessionForm } from './Sessions';
 import { OrdersTable } from './Orders';
 import { ProductionBoard } from './Production';
 import { ProfitPanel } from './Profitability';
-import { applyTemplateToSession, deleteSession, duplicateSession, getSession, updateSession } from '../services/sessions';
+import { applyTemplateToSession, deleteSession, duplicateSession, getSession, setSessionBrochureCover, updateSession } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
 import { listTemplates } from '../services/pricing';
 import { dashboard } from '../services/finance';
@@ -72,10 +73,18 @@ export default function SessionDetail() {
                 <div className="flex justify-between"><span className="text-mist-400">Créations / tâches à produire</span><span className="tabular">{kpi.data.toProduce}</span></div>
                 <div className="flex justify-between"><span className="text-mist-400">Livrées</span><span className="tabular">{kpi.data.delivered}</span></div>
                 <div className="flex justify-between"><span className="text-mist-400">Produits vendus</span><span className="tabular">{kpi.data.itemsSold}</span></div>
-                <div className="pt-2"><Button size="sm" variant="subtle" icon={<FileDown className="size-3.5" />} onClick={() => act(async () => { const b = await sessionCatalogPdf(id); return saveFile(`brochure-${slug(session.name)}.pdf`, b, PDF_FILTER); }, 'Brochure PDF enregistrée')}>Brochure des offres (PDF)</Button></div>
               </div>
             </Card>
           </div>
+          <Card>
+            <CardHeader title="Brochure des offres" subtitle="Produits et prix de cette séance"
+              actions={<Button size="sm" variant="subtle" icon={<FileDown className="size-3.5" />} onClick={() => act(async () => { const b = await sessionCatalogPdf(id); return saveFile(`brochure-${slug(session.name)}.pdf`, b, PDF_FILTER); }, 'Brochure PDF enregistrée')}>Brochure des offres (PDF)</Button>} />
+            <div className="px-5 pb-5">
+              <CoverPicker className="" universeId={session.universe_id} value={session.brochure_cover_media_id ?? null}
+                hint="Pour cette séance uniquement. Vide : la photo de couverture de l’univers, sinon celle d’un produit de la séance."
+                onChange={(m) => act(() => setSessionBrochureCover(id, m), m ? 'Photo de couverture enregistrée' : 'Photo de couverture retirée').then(reload)} />
+            </div>
+          </Card>
         </div>
       )}
       {tab === 'inscrits' && <RegistrationsPanel sessionId={id} sessionName={session.name} regs={regs.data ?? []} reload={reload} />}

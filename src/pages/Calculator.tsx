@@ -1,10 +1,13 @@
 /** Calculateur : composition de produits fournisseur → coût réel → prix de vente conseillé (Commerce). */
 import { useMemo, useState } from 'react';
-import { Calculator as CalcIcon, Package, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { BookPlus, Calculator as CalcIcon, Package, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button, Card, CardHeader, Empty, Field, IconButton, Input, Loading, MoneyInput, PageHeader, SearchInput, Select, Stepper, Tabs, Toggle, useAsync, useDebounced, cx } from '../components/ui';
+import { Badge, Button, Card, CardHeader, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Select, Stepper, Tabs, Toggle, useAsync, useDebounced, cx } from '../components/ui';
 import { computeCalc, isBox, priceForCoef, saleInfo, type CalcLine, type CalcProduct } from '../lib/calc';
-import { catalogMargins, deleteCalc, loadCalcData, saveCalc, setCalcSetting, type CalcSaved } from '../services/calculator';
+import { catalogMargins, deleteCalc, loadCalcData, saveCalc, saveCalcToCatalog, setCalcSetting, type CalcSaved } from '../services/calculator';
+import { listProducts, listVariants } from '../services/catalog';
+import { listUniverses } from '../services/universes';
+import type { VariantCalc } from '../services/suppliers';
 import { listTemplates, setPrice } from '../services/pricing';
 import { eur, fmtCoef, fmtRate } from '../lib/money';
 import { microCharges } from '../lib/micro';
@@ -84,6 +87,7 @@ function Composer({ data, lines, setLines, add, loaded, setLoaded, reload }: { d
   const [ship, setShip] = useState<Record<string, number | null>>({});
   const [name, setName] = useState(loaded?.name ?? '');
   const [perso, setPerso] = useState(true);
+  const [toCat, setToCat] = useState(false);
   const r = computeCalc(lines, data.products, data.suppliers, { vatRecoverable: data.vatRecoverable, identicalPerso: perso, labourMinutes: minutes, hourlyCents: hourly ?? 0, otherCents: other ?? 0, shippingOverride: ship });
   const coefX100 = Math.round(Number(coef.replace(',', '.')) * 100) || 0;
   const conseil = coefX100 > 0 ? priceForCoef(r.cost, coefX100, round) : null;
@@ -179,6 +183,10 @@ function Composer({ data, lines, setLines, add, loaded, setLoaded, reload }: { d
               <div className="flex items-baseline justify-between"><span className="text-mist-300">Il vous reste vraiment</span><span className={cx('font-display text-[22px] tabular', m.margin_cents - urssaf < 0 ? 'text-red-300' : 'text-emerald-300')}>{eur(m.margin_cents - urssaf)}</span></div>
               <div className="text-[11.5px] text-mist-400">Taux URSSAF de Paramètres (micro-entreprise), calculé sur le prix de vente.</div>
             </div>}
+            <Button className="w-full" variant="subtle" icon={<BookPlus className="size-3.5" />} disabled={!r.lines.length || !!r.missing.length} onClick={() => setToCat(true)}
+              title={r.missing.length ? 'Un prix fournisseur manque : le coût serait incomplet' : undefined}>Ajouter au catalogue…</Button>
+            {toCat && <ToCatalogDialog data={data} lines={r.lines} sale={shown} cost={r.cost} defaultName={name}
+              calc={{ lines, labourMinutes: minutes, otherCents: other ?? 0, identicalPerso: perso, shipping: Object.keys(ship).length ? ship : undefined, name: name.trim() || undefined }} onClose={() => setToCat(false)} />}
           </div>
         </Card>
         <Card>
@@ -196,6 +204,54 @@ function Composer({ data, lines, setLines, add, loaded, setLoaded, reload }: { d
         </Card>
       </div>
     </div>
+  );
+}
+
+/** Calculator → catalogue: product (new or existing) + variant keeping the composition; optional sale price in a template. */
+function ToCatalogDialog({ data, lines, calc, sale, cost, defaultName, onClose }: { data: Data; lines: ReturnType<typeof computeCalc>['lines']; calc: VariantCalc; sale: number | null; cost: number; defaultName: string; onClose: () => void }) {
+  const opts = useAsync(async () => {
+    const [ps, vs, us, ts] = await Promise.all([listProducts(), listVariants(), listUniverses(), listTemplates()]);
+    return { products: ps.filter((p) => p.category !== 'numerique'), variants: vs, universes: us, templates: ts };
+  }, []);
+  const main = [...lines].sort((a, b) => b.ht - a.ht)[0]?.product;
+  const sheets = lines.find((l) => l.product.included_sheets)?.line.sheets;
+  const [productId, setProductId] = useState('');
+  const [productName, setProductName] = useState(defaultName || main?.support || main?.name || '');
+  const [category, setCategory] = useState<'impression' | 'option'>('impression');
+  const [universeId, setUniverseId] = useState('');
+  const [variantId, setVariantId] = useState('');
+  const [variantName, setVariantName] = useState([main?.format && formatLabel(main.format), sheets && `${sheets} feuilles`].filter(Boolean).join(' · ') + (lines.some((l) => isBox(l.product) && l.product !== main) ? ' + coffret' : ''));
+  const [tplId, setTplId] = useState<string>('');
+  const [price, setPriceV] = useState<number | null>(sale);
+  if (!opts.data) return null;
+  const pvs = opts.data.variants.filter((v) => v.product_id === productId);
+  const tpl = opts.data.templates.find((t) => t.id === tplId);
+  const save = () => act(() => saveCalcToCatalog({
+    productId: productId || null, productName, category, universeIds: universeId ? [universeId] : [],
+    variantId: variantId || null, variantName, calc, priceListId: tpl?.price_list_id ?? null, saleCents: tpl ? price : null,
+  }), variantId ? 'Composition mise à jour dans le catalogue' : 'Produit ajouté au catalogue').then((x) => { if (x) onClose(); });
+  return (
+    <Modal open onClose={onClose} title="Ajouter au catalogue" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" onClick={save}>{variantId ? 'Mettre à jour' : 'Ajouter'}</Button></>}>
+      <div className="space-y-4 text-[13px]">
+        <div className="rounded-lg bg-ink-800 px-3 py-2 text-[12px] text-mist-300">La composition reste liée au produit : son <b>coût réel</b> ({eur(cost)} aujourd’hui) est recalculé avec les prix fournisseur à jour (marges, « Mes prix », commandes fournisseur).</div>
+        <Field label="Produit du catalogue"><Select value={productId} onChange={(e) => { setProductId(e.target.value); setVariantId(''); }}>
+          <option value="">Nouveau produit</option>
+          {opts.data.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        {!productId && <div className="grid grid-cols-2 gap-3">
+          <Field label="Nom du produit" className="col-span-2"><Input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Ex. Album mariage" /></Field>
+          <Field label="Rubrique"><Select value={category} onChange={(e) => setCategory(e.target.value as typeof category)}><option value="impression">Impressions</option><option value="option">Options</option></Select></Field>
+          <Field label="Univers"><Select value={universeId} onChange={(e) => setUniverseId(e.target.value)}><option value="">Commun (tous)</option>{opts.data.universes.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
+        </div>}
+        {productId && <Field label="Variante"><Select value={variantId} onChange={(e) => setVariantId(e.target.value)}>
+          <option value="">Nouvelle variante</option>{pvs.map((v) => <option key={v.id} value={v.id}>{v.name} (remplacer son coût par cette composition)</option>)}</Select></Field>}
+        {!variantId && <Field label="Nom de la variante" hint="Ce que verra le client (ex. « 30 × 30 cm · 20 feuilles + coffret »)."><Input value={variantName} onChange={(e) => setVariantName(e.target.value)} /></Field>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Prix de vente dans le template"><Select value={tplId} onChange={(e) => setTplId(e.target.value)}><option value="">Ne pas fixer de prix maintenant</option>{opts.data.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
+          {tpl && <Field label="Prix"><MoneyInput value={price} onChange={setPriceV} /></Field>}
+        </div>
+        <div className="text-[11.5px] text-mist-400">{data.vatRecoverable ? '' : 'Franchise de TVA : coût = TTC payé. '}Les séances déjà créées gardent leur grille de prix.</div>
+      </div>
+    </Modal>
   );
 }
 

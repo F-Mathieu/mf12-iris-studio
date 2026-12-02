@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Archive, Globe, History, Link2, Pencil, Plus, Scale, Truck, Upload } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, Toggle, useAsync, cx } from '../components/ui';
-import { addSupplierPrice, archiveSupplier, costOf, createCatalogFromSupplierProducts, importSupplierRows, listSupplierProducts, listSuppliers, parseSupplierCsv, priceHistory, saveSupplier, saveSupplierProduct, SUPPLIER_CSV_COLUMNS, type Supplier, type SupplierProduct } from '../services/suppliers';
+import { addSupplierPrice, archiveSupplier, costOf, createCatalogFromSupplierProducts, listSupplierProducts, listSuppliers, parseSupplierCsv, priceHistory, saveSupplier, saveSupplierProduct, SUPPLIER_CSV_COLUMNS, type Supplier, type SupplierProduct } from '../services/suppliers';
 import { listProducts, listVariants } from '../services/catalog';
+import { importWithImpact, type ImportReport } from '../services/calculator';
+import { ImportReportDialog } from '../components/ImportReport';
 import { getPriceItems, listTemplates } from '../services/pricing';
 import { getSetting } from '../services/base';
 import { bpToPct, eur, fmtCoef, fmtRate, margin, pctToBp } from '../lib/money';
@@ -53,6 +55,7 @@ function SupplierDetail({ supplier, onEdit, reload }: { supplier: Supplier; onEd
   const [price, setPrice] = useState<SupplierProduct | null>(null);
   const [hist, setHist] = useState<SupplierProduct | null>(null);
   const [imp, setImp] = useState<ReturnType<typeof parseSupplierCsv> | null>(null);
+  const [report, setReport] = useState<ImportReport | null>(null);
   if (!d.data) return <Loading />;
   const vName = (id: string | null) => { const v = d.data!.variants.find((x) => x.id === id); return v ? `${d.data!.products.find((p) => p.id === v.product_id)?.name} — ${v.name}` : null; };
   const doImport = async () => {
@@ -98,8 +101,9 @@ function SupplierDetail({ supplier, onEdit, reload }: { supplier: Supplier; onEd
       {edit && <SupplierProductDialog sp={edit} groups={d.data.products.map((p) => ({ product: p.name, variants: d.data!.variants.filter((v) => v.product_id === p.id).map((v) => ({ id: v.id, label: v.name })) })).filter((g) => g.variants.length)} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); d.reload(); reload(); }} />}
       {price && <PriceDialog sp={price} supplier={supplier} onClose={() => setPrice(null)} onSaved={() => { setPrice(null); d.reload(); }} />}
       {hist && <HistoryDialog sp={hist} onClose={() => setHist(null)} />}
+      {report && <ImportReportDialog report={report} onClose={() => setReport(null)} />}
       {imp && (
-        <Modal open onClose={() => setImp(null)} size="lg" title="Import des tarifs fournisseur" footer={<><Button variant="ghost" onClick={() => setImp(null)}>Annuler</Button><Button variant="gold" disabled={!imp.rows.some((r) => !r.errors.length)} onClick={() => act(() => importSupplierRows(supplier.id, imp.rows), (r) => `${r.created} produit(s) créé(s), ${r.priced} prix ajouté(s), ${r.linked} lié(s) au catalogue, ${r.skipped} ignoré(s)`).then(() => { setImp(null); d.reload(); reload(); })}>Importer</Button></>}>
+        <Modal open onClose={() => setImp(null)} size="lg" title="Import des tarifs fournisseur" footer={<><Button variant="ghost" onClick={() => setImp(null)}>Annuler</Button><Button variant="gold" disabled={!imp.rows.some((r) => !r.errors.length)} onClick={() => act(() => importWithImpact(supplier.id, imp.rows), (r) => `${r.created} produit(s) créé(s), ${r.priced} prix ajouté(s), ${r.linked} lié(s) au catalogue, ${r.skipped} ignoré(s)`).then((r) => { setImp(null); d.reload(); reload(); if (r) setReport(r); })}>Importer</Button></>}>
           <div className="max-h-[50vh] overflow-auto text-[12.5px]">{imp.rows.map((r) => (
             <div key={r.line} className={cx('flex justify-between border-b border-ink-700/50 py-1.5', r.errors.length && 'text-red-300')}><span>{r.line}. {r.name} {r.format}</span><span>{r.errors.length ? r.errors.join(', ') : `${eur(r.price_cents)} ${r.price_is_ttc ? 'TTC' : 'HT'}`}</span></div>
           ))}</div>

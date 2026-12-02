@@ -3,6 +3,7 @@ import { supplierCost, type SupplierCost } from '../lib/money';
 import { cleanCell, normHeader, parseCsv, parseDate } from '../lib/csv';
 import { parseEuros, pctToBp } from '../lib/money';
 import type { Stmt } from '../lib/db/types';
+import { computeCalc, type CalcLine, type CalcProduct, type CalcSupplier } from '../lib/calc';
 
 export interface Supplier { id: string; name: string; contact: string | null; email: string | null; phone: string | null; website: string | null; currency: string; vat_bp: number; discount_bp: number; shipping_cents: number; lead_time: string | null; notes: string | null; archived: number; products_count?: number;
   /** Shipping billed per supplier order (HT/TTC like the prices) and order amount from which it is free. */
@@ -72,15 +73,41 @@ export function costOf(sp: SupplierProduct, vatRecoverable: boolean, extra = 0):
   }, vatRecoverable);
 }
 
-/** Estimated unit cost per variant: preferred supplier product, else cheapest *equivalent* one. */
-export async function variantCosts(): Promise<Map<string, { cost: number; supplierId: string; supplierName: string; spId: string }>> {
-  const vatRec = (await getSetting('vat_recoverable')) === '1';
+export const toCalcProduct = (p: SupplierProduct): CalcProduct => ({
+  id: p.id, supplier_id: p.supplier_id, sku: p.sku, name: p.name, support: p.support, format: p.format, finish: p.finish,
+  price_cents: p.price_cents, price_is_ttc: p.price_is_ttc, vat_bp: p.p_vat_bp ?? p.s_vat_bp, discount_bp: p.p_discount_bp ?? p.s_discount_bp,
+  unit_shipping_cents: p.p_shipping_cents ?? p.s_shipping_cents ?? 0, included_sheets: p.included_sheets, extra_sku: p.extra_sku, pack_sku: p.pack_sku,
+});
+export const toCalcSupplier = (x: Supplier): CalcSupplier => ({ id: x.id, name: x.name, vat_bp: x.vat_bp, order_shipping_cents: x.order_shipping_cents, free_shipping_cents: x.free_shipping_cents });
+
+/** Calculator composition stored on a catalogue variant (`product_variants.calc_json`): its cost follows the current supplier prices. */
+export interface VariantCalc { lines: CalcLine[]; labourMinutes: number; otherCents: number; identicalPerso: boolean; shipping?: Record<string, number | null>; name?: string }
+export function parseVariantCalc(raw: string | null | undefined): VariantCalc | null {
+  try { const v = raw ? JSON.parse(raw) : null; return v && Array.isArray(v.lines) && v.lines.length ? v : null; } catch { return null; }
+}
+
+/** Estimated unit cost per variant: calculator composition, else preferred supplier product, else cheapest *equivalent* one. */
+export async function variantCosts(): Promise<Map<string, { cost: number; supplierId: string; supplierName: string; spId: string; composed?: boolean }>> {
+  const [vatRec, hourly] = await Promise.all([getSetting('vat_recoverable'), getSetting('calc_hourly_cents')]).then(([a, b]) => [a === '1', Number(b) || 0] as const);
   const [sps, variants] = await Promise.all([
     listSupplierProducts(),
-    sel<{ id: string; preferred_supplier_product_id: string | null; extra_cost_cents: number }>('SELECT id, preferred_supplier_product_id, extra_cost_cents FROM product_variants'),
+    sel<{ id: string; preferred_supplier_product_id: string | null; extra_cost_cents: number; calc_json: string | null }>('SELECT id, preferred_supplier_product_id, extra_cost_cents, calc_json FROM product_variants'),
   ]);
-  const out = new Map<string, { cost: number; supplierId: string; supplierName: string; spId: string }>();
+  const out = new Map<string, { cost: number; supplierId: string; supplierName: string; spId: string; composed?: boolean }>();
+  let calcData: { products: CalcProduct[]; suppliers: CalcSupplier[] } | null = null;
   for (const v of variants) {
+    const comp = parseVariantCalc(v.calc_json);
+    if (comp) {
+      calcData ??= { products: sps.map(toCalcProduct), suppliers: (await listSuppliers(true)).map(toCalcSupplier) };
+      const r = computeCalc(comp.lines, calcData.products, calcData.suppliers, { vatRecoverable: vatRec, identicalPerso: comp.identicalPerso, labourMinutes: comp.labourMinutes, hourlyCents: hourly, otherCents: comp.otherCents, shippingOverride: comp.shipping });
+      // a missing supplier price makes the cost unknown (never an understated cost)
+      if (!r.missing.length && r.lines.length) {
+        const main = [...r.lines].sort((a, b) => b.ht - a.ht)[0];
+        const sup = sps.find((x) => x.id === main.product.id);
+        out.set(v.id, { cost: r.cost + v.extra_cost_cents, supplierId: main.product.supplier_id, supplierName: sup?.supplier_name ?? '', spId: main.product.id, composed: true });
+      }
+      continue;
+    }
     const cands = sps.filter((s) => s.variant_id === v.id && s.equivalence === 'equivalent' && s.price_cents != null);
     // the chosen supplier price may belong to another variant (same Onelab print sold in two universes): its cost is shared
     const pref = sps.find((c) => c.id === v.preferred_supplier_product_id && c.price_cents != null);
@@ -124,6 +151,8 @@ export async function importSupplierRows(supplierId: string, rows: ReturnType<ty
   const existing = await listSupplierProducts(supplierId);
   const stmts: Stmt[] = [];
   let created = 0, priced = 0, skipped = 0, linked = 0;
+  /** Price changes of existing products (same HT/TTC basis), for the « hausses » summary. */
+  const changes: { spId: string; name: string; format: string | null; before: number; after: number; ttc: boolean }[] = [];
   // Auto-link to the catalogue: « Support » = product name, « Format » = format (variant name).
   const variants = await sel<{ id: string; product: string; name: string; preferred: string | null }>(
     'SELECT v.id, p.name product, v.name, v.preferred_supplier_product_id preferred FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.archived=0 AND p.archived=0');
@@ -151,12 +180,14 @@ export async function importSupplierRows(supplierId: string, rows: ReturnType<ty
         linked++;
       }
     }
+    if (sp && sp.price_cents != null && sp.price_cents !== r.price_cents && !!sp.price_is_ttc === r.price_is_ttc)
+      changes.push({ spId, name: sp.name, format: sp.format, before: sp.price_cents, after: r.price_cents, ttc: r.price_is_ttc });
     if (!sp || sp.price_cents !== r.price_cents || sp.valid_from !== (r.valid_from ?? sp.valid_from)) { stmts.push(priceStmt(spId, { ...r, price_cents: r.price_cents })); priced++; }
     sp = undefined;
   }
   stmts.push(auditStmt('supplier', supplierId, 'csv_import', { created, priced, skipped, linked }));
   await batch(stmts);
-  return { created, priced, skipped, linked };
+  return { created, priced, skipped, linked, changes };
 }
 
 export async function archiveSupplier(id: string, archived = true) {
