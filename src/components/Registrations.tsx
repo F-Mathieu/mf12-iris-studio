@@ -17,6 +17,7 @@ import { act } from '../lib/act';
 import { emailNoShow, emailSessionOffers } from '../services/mail';
 import { FamilyFlags, useFamilyFlags } from './FamilyFlags';
 import { ClientBrochureButton } from './ClientBrochure';
+import { InvitePastButton } from './InvitePast';
 import { registrationWarning } from '../services/flags';
 
 export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { sessionId: string; sessionName: string; regs: RegistrationRow[]; reload: () => void }) {
@@ -45,6 +46,7 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={downloadTemplate}>Télécharger le modèle CSV</Button>
         <Button variant="outline" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}>Importer les clients CSV</Button>
         <Button variant="outline" icon={<Send className="size-4" />} disabled={!regs.length} onClick={() => setBulkOpen(true)}>Offres à toutes les familles</Button>
+        <InvitePastButton sessionId={sessionId} sessionName={sessionName} onAdded={reload} />
         <Button variant="outline" icon={<Users className="size-4" />} onClick={() => setExistingOpen(true)}>Famille existante</Button>
         <Button variant="gold" icon={<UserPlus className="size-4" />} onClick={() => setAddOpen(true)}>Ajouter une famille</Button>
       </div>

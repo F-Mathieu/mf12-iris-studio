@@ -1812,3 +1812,46 @@ describe('rappels de rendez-vous', () => {
     expect(await RM.appointmentsOn('2026-12-13')).toEqual([]);
   });
 });
+
+describe('relance des anciens clients', () => {
+  it('familles des séances passées non inscrites, filtres, invitation notée, texte', async () => {
+    const I = await import('../services/invitations');
+    const F = await import('../services/flags');
+    const { saveUniverse } = await import('../services/universes');
+    const { addRegistration, updateRegistration } = await import('../services/registrations');
+    const noel = await saveUniverse({ name: 'Noël', present_theme: 'noel' });
+    const iris = await saveUniverse({ name: 'Iris essai' });
+    const n24 = await createSession({ name: 'Noël 2024', date: '2024-12-01' });
+    const n25 = await createSession({ name: 'Noël 2025', date: '2025-12-01' });
+    const i25 = await createSession({ name: 'Iris 2025', date: '2025-06-01' });
+    const n26 = await createSession({ name: 'Noël 2026', date: '2026-12-12' });
+    await run('UPDATE sessions SET universe_id=? WHERE id IN (?,?,?)', [noel, n24, n25, n26]);
+    await run('UPDATE sessions SET universe_id=? WHERE id=?', [iris, i25]);
+    await run("UPDATE sessions SET location='Studio' WHERE id=?", [n26]);
+    const a = await addRegistration(n24, { input: { name: 'Durand', contact_first_name: 'Léa', email: 'lea@example.test' } });
+    await addRegistration(n25, { id: a.familyId });
+    const b = await addRegistration(n25, { input: { name: 'Martin' } });
+    await addRegistration(n26, { id: b.familyId }); // already registered: never listed
+    const c = await addRegistration(i25, { input: { name: 'Petit', phone: '06 00 00 00 02' } });
+    const d = await addRegistration(n24, { input: { name: 'Leroy' } });
+    await updateRegistration(d.id, { appt_status: 'absent' });
+    const names = async (f: Parameters<typeof I.pastClients>[1]) => (await I.pastClients(n26, f, '2026-12-03')).map((r) => r.family);
+    expect(await names({ universeId: noel })).toEqual(['Durand', 'Leroy']);
+    expect(await names({})).toEqual(['Durand', 'Petit', 'Leroy']);
+    expect(await names({ universeId: noel, years: 2 })).toEqual(['Durand']);
+    expect(await names({ universeId: noel, excludeAbsents: true })).toEqual(['Durand']);
+    expect(await names({ onlyBuyers: true })).toEqual([]);
+    const t = await F.saveTag({ name: 'Fidèle', color: '#22c55e' });
+    await F.setFamilyTags(c.familyId, [t]);
+    expect(await names({ tagIds: [t] })).toEqual(['Petit']);
+    const durand = (await I.pastClients(n26, { universeId: noel }, '2026-12-03'))[0];
+    expect(durand).toMatchObject({ last_session: 'Noël 2025', last_date: '2025-12-01', sessions: 2, invited_at: null });
+    const txt = await I.invitationText(durand, n26);
+    expect(txt.body).toContain('Bonjour Léa,');
+    expect(txt.body).toContain('« Noël 2025 »');
+    expect(txt.body).toContain('« Noël 2026 » aura lieu le samedi 12 décembre (Studio)');
+    await I.noteInvitation(durand.family_id, n26, 'sms');
+    expect((await I.pastClients(n26, { universeId: noel }, '2026-12-03'))[0]).toMatchObject({ invited_via: 'sms' });
+    expect((await I.pastClients(n25, {}, '2026-12-03')).find((r) => r.family === 'Durand')?.invited_at ?? null).toBeNull(); // per target session
+  });
+});
