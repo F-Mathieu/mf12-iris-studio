@@ -14,6 +14,7 @@ import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
 import { FamilyFlags, useFamilyFlags } from '../components/FamilyFlags';
 import { listTags, setFamilyTags } from '../services/flags';
+import { ClientBrochureButton } from '../components/ClientBrochure';
 import { Tags } from 'lucide-react';
 
 export default function Clients() {
@@ -86,7 +87,7 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
             ))}{!f.participants.length && <span className="text-[13px] text-mist-400">Aucun participant.</span>}</div>
           </div>
           <Card><CardHeader title="Séances" />
-            <div className="divide-y divide-ink-700/50">{f.sessions.map((s) => <div key={s.reg_id} role="button" tabIndex={0} onClick={() => nav(`/seances/${s.id}?tab=inscrits`)} className="flex w-full cursor-pointer items-center justify-between px-5 py-2.5 text-left text-[13px] hover:bg-ink-800"><span>{s.name} <span className="text-mist-400">· {fmtDate(s.date)}</span></span><ApptStatusPicker id={s.reg_id} s={s.appt_status as ApptStatus} custom={s.appt_custom} onChanged={d.reload} /></div>)}
+            <div className="divide-y divide-ink-700/50">{f.sessions.map((s) => <div key={s.reg_id} role="button" tabIndex={0} onClick={() => nav(`/seances/${s.id}?tab=inscrits`)} className="flex w-full cursor-pointer items-center justify-between px-5 py-2.5 text-left text-[13px] hover:bg-ink-800"><span>{s.name} <span className="text-mist-400">· {fmtDate(s.date)}</span></span><span className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}><ClientBrochureButton registrationId={s.reg_id} familyName={f.family.name} full /><ApptStatusPicker id={s.reg_id} s={s.appt_status as ApptStatus} custom={s.appt_custom} onChanged={d.reload} /></span></div>)}
               {!f.sessions.length && <div className="px-5 py-3 text-[13px] text-mist-400">Aucune séance.</div>}</div>
           </Card>
           <Card><CardHeader title="Commandes" />

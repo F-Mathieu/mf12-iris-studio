@@ -470,6 +470,9 @@ ALTER TABLE session_registrations ADD COLUMN noshow_mail_at TEXT;
   /* 33 — statut de rendez-vous personnalisé (réglage `flag_settings.customAppt`), en plus du statut de base qui garde les règles. */ `
 ALTER TABLE session_registrations ADD COLUMN appt_custom TEXT;
 `,
+  /* 34 — brochure personnalisée : photo de couverture choisie pour le client (session_photos.id ; NULL = la mieux notée). */ `
+ALTER TABLE session_registrations ADD COLUMN brochure_photo_id TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

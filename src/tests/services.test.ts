@@ -979,6 +979,44 @@ describe('photos de séance', () => {
     expect((await loadCart(saved.id)).items[0].photos).toEqual(['2', '10', '1']);
   });
 
+  it('brochure personnalisée : couverture, pages « Vos photos », produits illustrés', async () => {
+    const { memoryStore, setPhotoStore } = await import('../lib/photoStore');
+    const ph = await import('../services/photos');
+    const D = await import('../services/documents');
+    setPhotoStore(memoryStore());
+    const x = await setupSale();
+    // no photo: same as the session brochure, at the client's name
+    const empty = await D.clientBrochurePdf(x.reg.id);
+    expect(empty.photos).toBe(0);
+    expect(new TextDecoder('latin1').decode(empty.pdf)).not.toContain('Vos photos');
+    const b = (n: number) => new Uint8Array([n]);
+    await ph.importPhotos(x.sid, x.reg.id, ['001.jpg', '002.jpg', '003.jpg', '010.jpg'].map((name, i) => ({ name, bytes: b(i) })));
+    const ps0 = await ph.listPhotos(x.reg.id);
+    await ph.setRating(ps0[1].id, 2); await ph.setRating(ps0[3].id, 5);
+    const ps = await ph.listPhotos(x.reg.id);
+    const def = await D.clientBrochureOpts();
+    expect(def).toEqual({ pages: 'favorites', products: true });
+    let pick = D.pickClientPhotos(ps, null, def);
+    expect(pick.cover?.number).toBe('10'); // best rated
+    expect(pick.pages.map((p) => p.number)).toEqual(['2', '10']);
+    expect(pick.products[0].number).toBe('2'); // favorites first, cover excluded
+    pick = D.pickClientPhotos(ps, ps[0].id, { pages: 'all', products: false });
+    expect(pick.cover?.number).toBe('1');
+    expect(pick.pages).toHaveLength(4);
+    expect(pick.products).toEqual([]);
+    expect(D.pickClientPhotos(ps.map((p) => ({ ...p, rating: 0 })), null, def).pages).toHaveLength(4); // none rated: all
+    expect(D.pickClientPhotos(ps, null, { pages: 'none', products: true }).pages).toEqual([]);
+    await D.saveClientBrochureOpts({ pages: 'all', products: true });
+    expect(await D.clientBrochureOpts()).toEqual({ pages: 'all', products: true });
+    await D.setBrochurePhoto(x.reg.id, ps[2].id);
+    expect(await D.getBrochurePhoto(x.reg.id)).toBe(ps[2].id);
+    const r = await D.clientBrochurePdf(x.reg.id);
+    expect(r.photos).toBe(4);
+    expect(r.name).toMatch(/^brochure-.+\.pdf$/);
+    const txt = new TextDecoder('latin1').decode(r.pdf);
+    for (const w of ['Vos photos', '(N° 1)', '(N° 10)', 'Préparé pour']) expect(txt).toContain(w);
+  });
+
   it('dossier de séance : un sous-dossier par famille', async () => {
     const { matchFolders } = await import('../services/photos');
     const regs = [{ id: 'a', family_name: 'Martin', contact_first_name: 'Julie', external_ref: '12' }, { id: 'b', family_name: 'Dupont', contact_first_name: null, external_ref: null },

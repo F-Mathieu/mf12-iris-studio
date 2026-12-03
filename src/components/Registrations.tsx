@@ -16,6 +16,7 @@ import { slug, fmtDate } from '../lib/format';
 import { act } from '../lib/act';
 import { emailNoShow, emailSessionOffers } from '../services/mail';
 import { FamilyFlags, useFamilyFlags } from './FamilyFlags';
+import { ClientBrochureButton } from './ClientBrochure';
 import { registrationWarning } from '../services/flags';
 
 export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { sessionId: string; sessionName: string; regs: RegistrationRow[]; reload: () => void }) {
@@ -70,8 +71,9 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
               <div className="flex justify-end gap-1">
                 <Button size="sm" variant={r.order_id ? 'subtle' : 'gold'} icon={<ShoppingBag className="size-3.5" />} onClick={() => nav(r.order_id ? (r.order_status === 'validee' ? `/commandes/${r.order_id}` : `/vente/commande/${r.order_id}`) : `/vente/${sessionId}/${r.id}`)}>{r.order_id ? (r.order_status === 'validee' ? 'Commande' : 'Reprendre') : 'Vendre'}</Button>
                 <IconButton title={r.email ? `Envoyer les offres de la séance par e-mail (${r.email})` : 'Envoyer les offres de la séance par e-mail (aucune adresse : à saisir dans Mail)'}
-                  onClick={() => act(() => emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email }),
+                  onClick={() => act(() => emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email, registrationId: r.id }),
                     (how) => (how === 'mail' ? `E-mail prêt dans Mail : offres pour ${r.family_name}${r.email ? '' : ' — aucune adresse e-mail'}` : 'Brochure enregistrée — joignez-la au message ouvert'))}><BookOpen className="size-4" /></IconButton>
+                <ClientBrochureButton registrationId={r.id} familyName={r.family_name} />
                 {r.appt_status === 'absent' && <IconButton title={`E-mail « absent sans prévenir »${r.noshow_mail_at ? ` — déjà préparé le ${fmtDate(r.noshow_mail_at)}` : ''}${r.email ? ` (${r.email})` : ' (aucune adresse : à saisir dans Mail)'}`}
                   className={r.noshow_mail_at ? 'text-mist-500' : 'text-red-300'}
                   onClick={async () => { if (r.noshow_mail_at && !(await confirm({ title: 'Renvoyer l’e-mail d’absence ?', text: `Il a déjà été préparé le ${fmtDate(r.noshow_mail_at)}.`, confirm: 'Renvoyer' }))) return;
@@ -102,7 +104,7 @@ function BulkOffersDialog({ sessionId, sessionName, regs, onClose }: { sessionId
     const failed: string[] = [];
     setProgress({ done: 0, total: list.length, failed });
     for (const [i, r] of list.entries()) {
-      try { await emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email }); }
+      try { await emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email, registrationId: r.id }); }
       catch { failed.push(r.family_name); }
       setProgress({ done: i + 1, total: list.length, failed: [...failed] });
     }

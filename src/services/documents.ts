@@ -1,7 +1,9 @@
 /** Gathers data for PDF documents (client documents only read sale prices). */
 import { taskPhotos } from './production';
 import { photosText } from '../lib/photos';
-import { getSettings, one, sel } from './base';
+import { getSettings, one, run, sel, setSetting } from './base';
+import { slug } from '../lib/format';
+import type { SessionPhoto } from './photos';
 import { universeText } from './universes';
 import { getOrderDetail, PAYMENT_METHODS, PAYMENT_STATUS, ORDER_STATUS } from './orders';
 import { listStyles, listProducts, listVariants, singleVisualStyleIds } from './catalog';
@@ -137,6 +139,54 @@ export async function brochureData(sessionId: string, forName?: string | null): 
   };
 }
 export const sessionBrochurePdf = async (sessionId: string, forName?: string | null) => brochurePdf(await brochureData(sessionId, forName));
+
+/* ---------- personalised brochure: the client's own photos (cover, « Vos photos » pages, products illustrated) */
+export interface ClientBrochureOpts { pages: 'all' | 'favorites' | 'none'; products: boolean }
+export const CLIENT_BROCHURE_DEFAULT: ClientBrochureOpts = { pages: 'favorites', products: true };
+export async function clientBrochureOpts(): Promise<ClientBrochureOpts> {
+  try { return { ...CLIENT_BROCHURE_DEFAULT, ...JSON.parse((await getSettings()).client_brochure || '{}') }; } catch { return { ...CLIENT_BROCHURE_DEFAULT }; }
+}
+export const saveClientBrochureOpts = (o: ClientBrochureOpts) => setSetting('client_brochure', JSON.stringify(o));
+export const getBrochurePhoto = async (registrationId: string) => (await one<{ brochure_photo_id: string | null }>('SELECT brochure_photo_id FROM session_registrations WHERE id=?', [registrationId]))?.brochure_photo_id ?? null;
+export const setBrochurePhoto = (registrationId: string, photoId: string | null) => run('UPDATE session_registrations SET brochure_photo_id=? WHERE id=?', [photoId, registrationId]);
+
+type PhotoRow = { id: string; number: string; rating: number; width: number | null; height: number | null };
+const byNumber = (a: PhotoRow, b: PhotoRow) => a.number.localeCompare(b.number, 'fr', { numeric: true });
+/** Cover (chosen photo, else the best rated, else the first), photos of the « Vos photos » pages (favorites = rated ≥ 1, all if none rated),
+ *  photos used to illustrate the products (favorites first). */
+export function pickClientPhotos<T extends PhotoRow>(photos: T[], coverId: string | null | undefined, opts: ClientBrochureOpts) {
+  const sorted = [...photos].sort(byNumber);
+  const best = [...sorted].sort((a, b) => b.rating - a.rating);
+  const cover = sorted.find((p) => p.id === coverId) ?? best[0] ?? null;
+  const fav = sorted.filter((p) => p.rating > 0);
+  const pages = opts.pages === 'none' ? [] : opts.pages === 'favorites' && fav.length ? fav : sorted;
+  const products = opts.products ? best.filter((p) => p.id !== cover?.id || best.length === 1) : [];
+  return { cover, pages, products };
+}
+
+/** Brochure of the session prepared for one registration, with the client's photos when there are any (same as the session brochure otherwise). */
+export async function clientBrochurePdf(registrationId: string, opts?: ClientBrochureOpts) {
+  const r = await one<{ session_id: string; family_name: string; contact_first_name: string | null; brochure_photo_id: string | null }>(
+    `SELECT r.session_id, f.name family_name, f.contact_first_name, r.brochure_photo_id FROM session_registrations r JOIN families f ON f.id=r.family_id WHERE r.id=?`, [registrationId]);
+  if (!r) throw new Error('Inscription introuvable');
+  const o = opts ?? (await clientBrochureOpts());
+  const { photoUrl } = await import('./photos');
+  const photos = await sel<SessionPhoto>('SELECT * FROM session_photos WHERE registration_id=?', [registrationId]);
+  const pick = pickClientPhotos(photos, r.brochure_photo_id, o);
+  const d = await brochureData(r.session_id, clientName(r.contact_first_name, r.family_name));
+  const url = (p: SessionPhoto, thumb: boolean) => photoUrl(p, thumb).catch(() => null);
+  if (pick.cover) { const u = await url(pick.cover, false); if (u) d.cover = await cropForPdf(u, 210 / 165, 1600); }
+  d.photos = (await Promise.all(pick.pages.map(async (p) => {
+    const u = await url(p, true);
+    const ratio = p.width && p.height ? p.width / p.height : 1.5;
+    return u ? { number: p.number, image: await cropForPdf(u, ratio, 480), ratio } : null;
+  }))).filter((x): x is NonNullable<typeof x> => !!x);
+  if (pick.products.length) {
+    const imgs = (await Promise.all(pick.products.slice(0, 12).map(async (p) => { const u = await url(p, true); return u ? cropForPdf(u, 1, 480) : null; }))).filter((x): x is string => !!x);
+    if (imgs.length) d.products.filter((p) => p.variants.length).forEach((p, i) => { p.image = imgs[i % imgs.length]; });
+  }
+  return { pdf: brochurePdf(d), name: `brochure-${slug(r.family_name)}.pdf`, photos: photos.length };
+}
 
 export async function productionPdf(f: { sessionId?: string; taskIds?: string[] }, title: string) {
   let tasks = await listTasks({ sessionId: f.sessionId });

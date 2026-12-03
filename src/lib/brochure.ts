@@ -20,6 +20,8 @@ export interface BrochureData {
   products: { category: string; name: string; description: string | null; image?: string | null; variants: { name: string; price: number; framed?: number | null }[] }[];
   frameName?: string | null;
   promotions: { name: string; description: string | null }[];
+  /** Personalised brochure: the client's own photos (thumbnails, ratio = width / height), with their number. */
+  photos?: { number: string; image: string; ratio: number }[];
 }
 
 const W = 210, H = 297, M = 14;
@@ -58,6 +60,26 @@ function cover(doc: jsPDF, d: BrochureData) {
   doc.text([`Séance : ${d.session}`, ...(d.forName ? [`Préparé pour : ${d.forName}`] : []), fmtDate(d.date, { day: 'numeric', month: 'long', year: 'numeric' })], M + 4, y + 23, { lineHeightFactor: 1.5 });
   const contact = [d.brand.contact, d.brand.phone, d.brand.email, d.brand.website].filter(Boolean).join('   ·   ');
   if (contact) { text(doc, 8.5, [160, 160, 160]); doc.text(contact, M + 4, H - 12); }
+}
+
+/** « Vos photos » pages: the client's photos with their number, to choose from. */
+function clientPhotos(doc: jsPDF, d: BrochureData) {
+  if (!d.photos?.length) return;
+  const cols = 4, gap = 5, cw = (W - 2 * M - (cols - 1) * gap) / cols, rowH = cw + 9;
+  const start = () => title(doc, newPage(doc, d.brand, 'Vos photos', d.session), 'Vos photos', 'Notez les numéros des photos que vous aimez : ils servent à composer votre commande (tirages, fichiers, créations).');
+  let y = start();
+  for (let i = 0; i < d.photos.length; i += cols) {
+    if (y + rowH > H - 20) y = start();
+    d.photos.slice(i, i + cols).forEach((p, j) => {
+      const x = M + j * (cw + gap);
+      const r = p.ratio > 0 ? p.ratio : 1.5;
+      const w = r >= 1 ? cw : cw * r, h = r >= 1 ? cw / r : cw;
+      doc.setFillColor(244, 242, 238); doc.rect(x, y, cw, cw, 'F');
+      img(doc, p.image, x + (cw - w) / 2, y + (cw - h) / 2, w, h);
+      text(doc, 9, INK, 'bold'); doc.text(`N° ${p.number}`, x + cw / 2, y + cw + 5, { align: 'center' });
+    });
+    y += rowH;
+  }
 }
 
 function journey(doc: jsPDF, d: BrochureData) {
@@ -265,6 +287,7 @@ export function brochurePdf(data: BrochureData): Uint8Array {
   ACC = ACCENTS[d.theme ?? ''] ?? GOLD;
   CAT_TITLE = catTitles(isIris(d));
   cover(doc, d);
+  clientPhotos(doc, d);
   journey(doc, d);
   styles(doc, d);
   if (isIris(d)) formats(doc, d);
