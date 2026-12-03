@@ -473,6 +473,9 @@ ALTER TABLE session_registrations ADD COLUMN appt_custom TEXT;
   /* 34 — brochure personnalisée : photo de couverture choisie pour le client (session_photos.id ; NULL = la mieux notée). */ `
 ALTER TABLE session_registrations ADD COLUMN brochure_photo_id TEXT;
 `,
+  /* 35 — « Bon à savoir » de la brochure propre à une séance (une ligne par point ; NULL = texte par défaut). */ `
+ALTER TABLE sessions ADD COLUMN brochure_notes TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

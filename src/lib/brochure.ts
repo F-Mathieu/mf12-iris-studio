@@ -22,7 +22,25 @@ export interface BrochureData {
   promotions: { name: string; description: string | null }[];
   /** Personalised brochure: the client's own photos (thumbnails, ratio = width / height), with their number. */
   photos?: { number: string; image: string; ratio: number }[];
+  /** « Bon à savoir » written for this session (replaces the default points; the VAT mention is always added). */
+  notes?: string[] | null;
 }
+
+/** Default « Bon à savoir » points (without the VAT mention, always added). */
+export function defaultBrochureNotes(iris: boolean, hasPromotions: boolean): string[] {
+  return [
+    ...(iris ? [
+      'Chaque création (le montage de vos iris) est facturée une seule fois, quel que soit le nombre de produits choisis ensuite.',
+      'Pour chaque création, choisissez le fichier numérique et/ou une ou plusieurs impressions, dans le format de votre choix.',
+      'Les visuels de cette brochure sont des exemples de réalisations : votre création sera réalisée à partir de vos propres iris.',
+    ] : [
+      'Chaque produit est réalisé avec la photo de votre choix.',
+      'Les visuels de cette brochure sont des exemples : vos produits seront réalisés avec vos propres photos.',
+    ]),
+    ...(hasPromotions ? ['Des packs et offres sont détaillés en fin de brochure.'] : []),
+  ];
+}
+export const VAT_NOTE = 'Prix en euros, TVA non applicable, art. 293 B du CGI.';
 
 const W = 210, H = 297, M = 14;
 /** Accent colour of the session's theme (universe present_theme), gold by default. */
@@ -110,18 +128,7 @@ function journey(doc: jsPDF, d: BrochureData) {
   });
   y += 64;
   y = title(doc, y, 'Bon à savoir');
-  const notes = iris ? [
-    'Chaque création (le montage de vos iris) est facturée une seule fois, quel que soit le nombre de produits choisis ensuite.',
-    'Pour chaque création, choisissez le fichier numérique et/ou une ou plusieurs impressions, dans le format de votre choix.',
-    'Les visuels de cette brochure sont des exemples de réalisations : votre création sera réalisée à partir de vos propres iris.',
-  ] : [
-    'Chaque produit est réalisé avec la photo de votre choix.',
-    'Les visuels de cette brochure sont des exemples : vos produits seront réalisés avec vos propres photos.',
-  ];
-  notes.push(
-    ...(d.promotions.length ? ['Des packs et offres sont détaillés en fin de brochure.'] : []),
-    'Prix en euros, TVA non applicable, art. 293 B du CGI.',
-  );
+  const notes = [...(d.notes ?? defaultBrochureNotes(iris, d.promotions.length > 0)), VAT_NOTE];
   text(doc, 9.5, INK);
   for (const n of notes) { const t = doc.splitTextToSize(n, W - 2 * M - 8); doc.setFillColor(...ACC); doc.circle(M + 1.5, y - 1.2, 0.9, 'F'); doc.text(t, M + 6, y); y += t.length * 4.6 + 2.5; }
   // illustration strip: one image per creation

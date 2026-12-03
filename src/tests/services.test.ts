@@ -491,6 +491,19 @@ describe('orders', () => {
     await setSessionBrochureCover(nsid, null);
     expect((await brochureData(nsid)).cover).toBe('data:image/jpeg;base64,COUVERTURE');
     await saveUniverse({ id: noel, name: 'Noël', present_theme: 'noel', brochure_cover_media_id: null });
+    // « Bon à savoir » for this session only
+    const { setSessionBrochureNotes, duplicateSession, getSession: gs } = await import('../services/sessions');
+    const { sessionDefaultNotes } = await import('../services/documents');
+    const defs = await sessionDefaultNotes(nsid);
+    expect(defs[0]).toBe('Chaque produit est réalisé avec la photo de votre choix.');
+    expect((await brochureData(nsid)).notes).toBeNull();
+    await setSessionBrochureNotes(nsid, `${defs.join('\n')}\n\n- Les commandes passées avant le 15 décembre sont livrées avant Noël.`);
+    expect((await brochureData(nsid)).notes).toEqual([...defs, 'Les commandes passées avant le 15 décembre sont livrées avant Noël.']);
+    const ptxt = new TextDecoder('latin1').decode(await sessionBrochurePdf(nsid));
+    for (const w of ['avant le 15 d', 'TVA non applicable']) expect(ptxt).toContain(w);
+    expect((await gs(await duplicateSession(nsid)))!.brochure_notes ?? null).toBeNull(); // not copied
+    await setSessionBrochureNotes(nsid, '  \n ');
+    expect((await brochureData(nsid)).notes).toBeNull();
     const ntxt = new TextDecoder('latin1').decode(await sessionBrochurePdf(nsid));
     for (const w of ['Vos photos', 'Photos, produits et tarifs', '19,00']) expect(ntxt).toContain(w);
     for (const w of ['ations iris', 'Quel format pour combien', 'Fusion', 'IRIS STUDIO', 'Texte iris']) expect(ntxt).not.toContain(w);

@@ -14,7 +14,7 @@ import { todayIso } from '../lib/ids';
 import { ORIENTATION_LABEL } from '../lib/formatsGuide';
 import { clientName, issueInvoice, type InvoiceRow } from './invoices';
 import { invoicePdf } from '../lib/pdf';
-import { brochurePdf, type BrochureData } from '../lib/brochure';
+import { brochurePdf, defaultBrochureNotes, type BrochureData } from '../lib/brochure';
 import { cropForPdf } from '../lib/images';
 import { compositionSketches } from './sketches';
 import { parsePrintFrame } from './onelab';
@@ -105,6 +105,7 @@ export async function brochureData(sessionId: string, forName?: string | null): 
   // the session's own cover photo comes first, then the universe's
   const sessionCover = (await one<{ full: string }>('SELECT m.full FROM sessions s JOIN media m ON m.id=s.brochure_cover_media_id WHERE s.id=?', [sessionId]))?.full ?? null;
   const chosenCover = sessionCover ?? universe?.cover ?? null;
+  const ownNotes = (await one<{ brochure_notes: string | null }>('SELECT brochure_notes FROM sessions WHERE id=?', [sessionId]))?.brochure_notes;
   const styleOut = await Promise.all(priced.map(async ({ st, id }) => {
     const imgs = ex.filter((e) => e.style_id === id);
     return { ...st, hero: imgs[0] ? await cropForPdf(imgs[0].full, 1, 1100) : null, thumbs: await Promise.all(imgs.slice(1, 4).map((e) => cropForPdf(e.thumb, 1, 480))) };
@@ -135,8 +136,14 @@ export async function brochureData(sessionId: string, forName?: string | null): 
     mode, universe: universe?.name ?? null, theme: universe?.present_theme ?? null,
     // the photo chosen for the universe wins; otherwise a creation example (iris) or a product photo
     cover: chosenCover ? await cropForPdf(chosenCover, 210 / 165, 1600) : mode === 'iris' ? (coverSrc ? await cropForPdf(coverSrc, 210 / 165, 1600) : null) : productCover ? await cropForPdf(productCover, 210 / 165, 1600) : null,
+    notes: ownNotes?.trim() ? ownNotes.split('\n').map((l) => l.trim()).filter(Boolean) : null,
     styles: styleOut, products: productOut.map(({ full: _f, ...p }) => p), frameName: frameProduct?.name.replace(/^Cadre /, 'cadre ') ?? null, promotions: c.promotions,
   };
+}
+/** Default « Bon à savoir » points of a session (iris or photo session, packs or not), to prefill the editor. */
+export async function sessionDefaultNotes(sessionId: string): Promise<string[]> {
+  const c = await catalogData(sessionId);
+  return defaultBrochureNotes(c.styles.some((s) => s.prices.length > 0), c.promotions.length > 0);
 }
 export const sessionBrochurePdf = async (sessionId: string, forName?: string | null) => brochurePdf(await brochureData(sessionId, forName));
 

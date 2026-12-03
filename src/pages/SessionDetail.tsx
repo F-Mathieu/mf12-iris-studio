@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, CalendarDays, Copy, FileDown, MapPin, MonitorPlay, Pencil, Tags, Trash2, User } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, ErrorBox, Field, Loading, PageHeader, Select, Stat, Tabs, useAsync, useConfirm } from '../components/ui';
+import { Badge, Button, Card, CardHeader, ErrorBox, Field, Loading, PageHeader, Select, Stat, Tabs, Textarea, useAsync, useConfirm } from '../components/ui';
 import { SessionStatusPicker } from '../components/badges';
 import { RegistrationsPanel } from '../components/Registrations';
 import { SessionPhotos } from '../components/SessionPhotos';
@@ -13,11 +13,12 @@ import { SessionForm } from './Sessions';
 import { OrdersTable } from './Orders';
 import { ProductionBoard } from './Production';
 import { ProfitPanel } from './Profitability';
-import { applyTemplateToSession, deleteSession, duplicateSession, getSession, setSessionBrochureCover, updateSession } from '../services/sessions';
+import { applyTemplateToSession, deleteSession, duplicateSession, getSession, setSessionBrochureCover, setSessionBrochureNotes, updateSession } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
 import { listTemplates } from '../services/pricing';
 import { dashboard } from '../services/finance';
-import { sessionCatalogPdf } from '../services/documents';
+import { sessionCatalogPdf, sessionDefaultNotes } from '../services/documents';
+import { VAT_NOTE } from '../lib/brochure';
 import { saveFile, PDF_FILTER } from '../lib/files';
 import { eur } from '../lib/money';
 import { fmtLongDate, slug } from '../lib/format';
@@ -83,6 +84,7 @@ export default function SessionDetail() {
               <CoverPicker className="" universeId={session.universe_id} value={session.brochure_cover_media_id ?? null}
                 hint="Pour cette séance uniquement. Vide : la photo de couverture de l’univers, sinon celle d’un produit de la séance."
                 onChange={(m) => act(() => setSessionBrochureCover(id, m), m ? 'Photo de couverture enregistrée' : 'Photo de couverture retirée').then(reload)} />
+              <BrochureNotesEditor key={session.brochure_notes ?? ''} sessionId={id} value={session.brochure_notes ?? null} onSaved={reload} />
             </div>
           </Card>
         </div>
@@ -131,6 +133,26 @@ function SessionSettings({ session, reload }: { session: NonNullable<Awaited<Ret
         ? <><div className="text-[13px] text-mist-400">Tarifs propres à cette séance — modifier le template d’origine ne change pas cette grille.</div><PriceListEditor priceListId={session.price_list_id} universeId={session.universe_id} /></>
         : <Card className="px-5 py-6 text-[13.5px] text-amber-200">Aucune grille tarifaire : appliquez un template pour pouvoir vendre.</Card>}
       <SessionForm open={edit} onClose={() => setEdit(false)} initial={session} onSubmit={async (d) => { await updateSession(session.id, d); setEdit(false); reload(); }} />
+    </div>
+  );
+}
+
+/** « Bon à savoir » of the brochure, for this session only (prefilled with the default text). */
+function BrochureNotesEditor({ sessionId, value, onSaved }: { sessionId: string; value: string | null; onSaved: () => void }) {
+  const defaults = useAsync(() => sessionDefaultNotes(sessionId), [sessionId]);
+  const [draft, setDraft] = useState<string | null>(null);
+  const initial = value ?? defaults.data?.join('\n') ?? '';
+  const text = draft ?? initial;
+  const dirty = draft != null && draft.trim() !== initial.trim();
+  return (
+    <div className="mt-5">
+      <div className="mb-1.5 flex items-center gap-2 text-[13px] font-medium">« Bon à savoir »{value ? <Badge tone="gold">Personnalisé pour cette séance</Badge> : <span className="text-[12px] font-normal text-mist-400">texte par défaut</span>}</div>
+      <Textarea rows={6} value={text} onChange={(e) => setDraft(e.target.value)} />
+      <div className="mt-1 text-[12px] text-mist-400">Un point par ligne. Pour cette séance uniquement (pas recopié en dupliquant). Toujours ajouté à la fin : « {VAT_NOTE} »</div>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" disabled={!dirty} onClick={() => act(() => setSessionBrochureNotes(sessionId, text), '« Bon à savoir » enregistré').then(onSaved)}>Enregistrer</Button>
+        {value && <Button size="sm" variant="ghost" onClick={() => act(() => setSessionBrochureNotes(sessionId, null), 'Texte par défaut rétabli').then(onSaved)}>Rétablir le texte par défaut</Button>}
+      </div>
     </div>
   );
 }

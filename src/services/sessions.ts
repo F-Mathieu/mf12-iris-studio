@@ -11,6 +11,7 @@ export interface Session {
   location: string | null; organizer: string | null; description: string | null; status: SessionStatus;
   price_list_id: string | null; slot_minutes: number; slot_capacity: number; universe_id: string | null; created_at: string; updated_at: string;
   /** Brochure cover photo of this session (media id), before the universe's one. */ brochure_cover_media_id?: string | null;
+  /** « Bon à savoir » of the brochure for this session only (one point per line; null = default text). */ brochure_notes?: string | null;
 }
 export interface SessionRow extends Session {
   registrations: number; orders: number; sales_cents: number; price_list_name: string | null; universe_name: string | null;
@@ -69,6 +70,11 @@ export async function updateSession(id: string, input: Partial<SessionInput>) {
   await batch([updateStmt('sessions', id, { ...rest, updated_at: nowIso() }), auditStmt('session', id, 'update', rest)]);
 }
 
+/** « Bon à savoir » of this session's brochure; empty / null = back to the default text. */
+export const setSessionBrochureNotes = (id: string, text: string | null) => {
+  const t = text?.split('\n').map((l) => l.replace(/^[-•·*]\s*/, '').trim()).filter(Boolean).join('\n') || null;
+  return batch([updateStmt('sessions', id, { brochure_notes: t, updated_at: nowIso() }), auditStmt('session', id, 'brochure_notes', { text: t })]);
+};
 export const setSessionBrochureCover = (id: string, mediaId: string | null) =>
   batch([updateStmt('sessions', id, { brochure_cover_media_id: mediaId, updated_at: nowIso() }), auditStmt('session', id, 'brochure_cover', { mediaId })]);
 
