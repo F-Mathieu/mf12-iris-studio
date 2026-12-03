@@ -1,9 +1,9 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowUpToLine, CheckSquare, Download, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
+import { ArrowUpToLine, CheckSquare, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { SupplierOrderBadge, TaskBadge } from '../components/badges';
-import { taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
+import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
 import { listSessions } from '../services/sessions';
 import { listSuppliers } from '../services/suppliers';
 import { brand, productionPdf } from '../services/documents';
@@ -94,6 +94,12 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   );
   const exportCsv = () => act(() => saveFile(`postproduction-${todayIso()}.csv`, toCsv(['Commande', 'Séance', 'Famille', 'Création', 'Iris', 'Participants', 'Références', 'Produits', 'Instructions', 'Statut', 'Notes'],
     tasks.map((t) => [t.order_number, t.session_name, t.family_name, t.style_name ?? t.item_product, t.iris_count ?? '', t.participant_names ?? '', t.refs.map((r) => r.reference).join(' '), t.items.map((i) => `${i.product_name} ${i.variant_name ?? ''} x${i.qty}`).join(' ; '), t.instructions ?? '', TASK_STATUS[t.status], t.notes ?? ''])), [{ name: 'CSV', extensions: ['csv'] }]), 'Export CSV enregistré');
+  const exportAwaiting = () => act(async () => {
+    const rows = await awaitingValidationRows(sessionId);
+    if (!rows.length) throw new Error('Aucun client en attente de validation.');
+    const ok = await saveFile(`a-relancer-validation-${todayIso()}.csv`, toCsv(AWAITING_CSV_HEADERS, rows.map((r) => awaitingCsvRow(r, (d) => (d ? fmtDate(d) : ''), eur))), [{ name: 'CSV', extensions: ['csv'] }]);
+    return ok ? rows.length : 0;
+  }, (n) => (n ? `${n} client(s) à relancer exporté(s)` : 'Export annulé'));
   const pdf = () => act(async () => saveFile(`fiche-production-${todayIso()}.pdf`, await productionPdf({ sessionId, taskIds: sel.length ? sel : tasks.map((t) => t.id) }, sel.length ? `${sel.length} création(s)` : 'Toutes les créations'), PDF_FILTER), 'Fiche de production enregistrée');
   const groups = (() => {
     const key = (t: Task) => (group === 'session' ? t.session_name : group === 'family' ? t.family_name : group === 'style' ? t.style_name ?? t.item_product ?? '—' : TASK_STATUS[t.status]);
@@ -148,6 +154,9 @@ function TasksView({ sessionId }: { sessionId?: string }) {
           : <Button variant="ghost" icon={<Trash2 className="size-4" />} onClick={() => removeTasks(sel)}>Supprimer ({sel.length})</Button>)}
         {sel.length > 0 && <Select className="w-44" value="" onChange={(e) => e.target.value && act(() => setTaskPriority(sel, Number(e.target.value)).then(data.reload))}><option value="">Urgence…</option>{PRIORITY_LABEL.map((l, i) => <option key={l} value={i}>{l}</option>)}</Select>}
         {sel.length > 0 && <Select className="w-56" value="" onChange={(e) => e.target.value && change(sel, e.target.value as TaskStatus).then(() => setSel([]))}><option value="">{sel.length} sélection(s) → statut…</option>{Object.entries(TASK_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}
+        {(() => { const n = new Set((data.data ?? []).filter((t) => t.status === 'attente_validation' && !t.deleted_at).map((t) => t.order_id)).size; return (
+          <Button variant="ghost" icon={<PhoneCall className="size-4" />} disabled={!n} onClick={exportAwaiting}
+            title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''} — CSV</Button>); })()}
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>
         <Button icon={<FileDown className="size-4" />} onClick={pdf}>Fiche de production</Button>
       </div>

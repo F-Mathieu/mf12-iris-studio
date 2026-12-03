@@ -154,3 +154,34 @@ export async function updateSupplierOrder(id: string, d: Partial<Pick<SupplierOr
 /** « photos 002, 015 · 3 à choisir » for an item task (production sheet, board). */
 export const taskPhotos = (t: Pick<Task, 'item_qty' | 'item_photos' | 'item_ppu' | 'item_orientation'>) =>
   photosText({ qty: t.item_qty ?? 0, photosPerUnit: t.item_ppu, photos: t.item_photos ? JSON.parse(t.item_photos) : null, printOrientation: t.item_orientation });
+
+/**
+ * Families to remind: one row per order with tasks « en attente validation client » (BAT / montage sent),
+ * with every contact detail stored in the app — for an e-mail, SMS or phone reminder.
+ */
+export async function awaitingValidationRows(sessionId?: string | null, today = nowIso().slice(0, 10)) {
+  const rows = await sel<{
+    order_id: string; order_number: string; total_cents: number; paid: number; session: string; session_date: string | null;
+    family_id: string; family: string; first: string | null; phone: string | null; email: string | null; family_notes: string | null;
+    appt_date: string | null; appt_time: string | null; ext_ref: string | null; tasks: string; since: string | null; bat_sent: string | null; participants: string | null;
+  }>(
+    `SELECT o.id order_id, o.number order_number, o.total_cents, COALESCE((SELECT sum(amount_cents) FROM payments p WHERE p.order_id=o.id),0) paid,
+       s.name session, s.date session_date, f.id family_id, f.name family, f.contact_first_name first, f.phone, f.email, f.notes family_notes,
+       r.appt_date, r.appt_time, r.external_ref ext_ref,
+       group_concat(COALESCE(c.style_name, i.product_name || COALESCE(' ' || i.variant_name, '')), ' ; ') tasks,
+       min(substr(t.updated_at,1,10)) since,
+       (SELECT max(substr(pr.sent_at,1,10)) FROM proofs pr WHERE pr.order_id=o.id AND pr.sent_at IS NOT NULL) bat_sent,
+       (SELECT group_concat(first_name, ', ') FROM (SELECT first_name FROM participants pa WHERE pa.family_id=f.id ORDER BY sort)) participants
+     FROM production_tasks t JOIN orders o ON o.id=t.order_id JOIN sessions s ON s.id=o.session_id JOIN families f ON f.id=o.family_id
+     LEFT JOIN session_registrations r ON r.session_id=o.session_id AND r.family_id=o.family_id
+     LEFT JOIN order_compositions c ON c.id=t.composition_id LEFT JOIN order_items i ON i.id=t.order_item_id
+     WHERE t.status='attente_validation' AND t.deleted_at IS NULL AND o.status='validee' ${sessionId ? 'AND o.session_id=?' : ''}
+     GROUP BY o.id ORDER BY COALESCE(bat_sent, since), f.name COLLATE NOCASE`, sessionId ? [sessionId] : []);
+  const days = (d: string | null) => (d ? Math.max(0, Math.round((Date.parse(today) - Date.parse(d)) / 86400e3)) : null);
+  return rows.map((r) => ({ ...r, waiting_days: days(r.bat_sent ?? r.since) }));
+}
+export const AWAITING_CSV_HEADERS = ['Famille', 'Prénom', 'Téléphone', 'E-mail', 'Séance', 'Date de séance', 'RDV', 'Réf. inscription', 'Participants', 'Commande', 'En attente de validation', 'BAT envoyé le', 'Jours d’attente', 'Montant commande', 'Reste à payer', 'Notes client'] as const;
+export const awaitingCsvRow = (r: Awaited<ReturnType<typeof awaitingValidationRows>>[number], fmt: (iso: string | null) => string, eur: (c: number) => string) => [
+  r.family, r.first ?? '', r.phone ?? '', r.email ?? '', r.session, fmt(r.session_date), [fmt(r.appt_date), r.appt_time ?? ''].filter(Boolean).join(' '), r.ext_ref ?? '', r.participants ?? '',
+  r.order_number, r.tasks, fmt(r.bat_sent), r.waiting_days ?? '', eur(r.total_cents), eur(Math.max(0, r.total_cents - r.paid)), r.family_notes ?? '',
+];

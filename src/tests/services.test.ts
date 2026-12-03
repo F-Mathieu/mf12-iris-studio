@@ -1630,3 +1630,28 @@ describe('clients : libellés et absences sans prévenir', () => {
     await F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444' }], status: {}, customAppt: [] });
   });
 });
+
+describe('postproduction : clients à relancer', () => {
+  it('one row per order awaiting client validation, with contact details and BAT date', async () => {
+    const PR = await import('../services/production');
+    const x = await setupSale();
+    await run("UPDATE families SET phone='06 12 34 56 78', email='famille@example.test', contact_first_name='Léa', notes='Préfère les SMS' WHERE id=?", [x.reg.family_id]);
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 }] }, 'validee');
+    expect(await PR.awaitingValidationRows()).toEqual([]);
+    const tasks = await PR.listTasks({ sessionId: x.sid });
+    await PR.setTaskStatus(tasks.map((t) => t.id), 'attente_validation');
+    await run("INSERT INTO proofs (id, order_id, label, data, status, sent_at, created_at) VALUES ('p1', ?, 'Acrylique', 'x', 'envoye', '2026-11-20', '2026-11-20')", [o.id]);
+    const rows = await PR.awaitingValidationRows(x.sid, '2026-12-03');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ phone: '06 12 34 56 78', email: 'famille@example.test', first: 'Léa', bat_sent: '2026-11-20', waiting_days: 13, order_number: o.number });
+    expect(rows[0].tasks).toContain('Acrylique');
+    const line = PR.awaitingCsvRow(rows[0], (d) => d ?? '', (c) => String(c / 100));
+    expect(line.slice(0, 4)).toEqual([rows[0].family, 'Léa', '06 12 34 56 78', 'famille@example.test']);
+    expect(line).toContain('Préfère les SMS');
+    expect(line).toHaveLength(PR.AWAITING_CSV_HEADERS.length);
+    // other session filter, deleted tasks not listed
+    expect(await PR.awaitingValidationRows('autre')).toEqual([]);
+    await PR.deleteTasks(tasks.map((t) => t.id));
+    expect(await PR.awaitingValidationRows(x.sid)).toEqual([]);
+  });
+});
