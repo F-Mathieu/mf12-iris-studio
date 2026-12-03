@@ -17,7 +17,7 @@ export interface BrochureData {
   cover?: string | null;
   /** Images already cropped square. */
   styles: { name: string; description: string | null; minIris: number; maxIris: number; hero?: string | null; thumbs: string[]; prices: { label: string; price: number }[] }[];
-  products: { category: string; name: string; description: string | null; image?: string | null; variants: { name: string; price: number; framed?: number | null }[] }[];
+  products: { id?: string; category: string; name: string; description: string | null; image?: string | null; variants: { name: string; price: number; framed?: number | null }[] }[];
   frameName?: string | null;
   promotions: { name: string; description: string | null }[];
   /** Personalised brochure: the client's own photos (thumbnails, ratio = width / height), with their number. */

@@ -125,7 +125,7 @@ export async function brochureData(sessionId: string, forName?: string | null): 
     }).filter((v): v is NonNullable<typeof v> => !!v);
     const m = media.find((x) => x.id === p.media_id);
     const styleName = p.style_id ? styles.find((st) => st.id === p.style_id)?.name : null;
-    return { category: p.category, name: styleName && !p.name.includes(styleName) ? `${p.name} — ${styleName}` : p.name, description: p.description, image: m ? await cropForPdf(m.thumb, 1, 480) : null, variants: vs, full: vs.length ? m?.full ?? null : null };
+    return { id: p.id, category: p.category, name: styleName && !p.name.includes(styleName) ? `${p.name} — ${styleName}` : p.name, description: p.description, image: m ? await cropForPdf(m.thumb, 1, 480) : null, variants: vs, full: vs.length ? m?.full ?? null : null };
   }));
   // without iris creations, the cover and the illustrations come from the products offered in this session
   const productCover = mode === 'photo' ? productOut.find((p) => p.full && p.category !== 'numerique')?.full ?? productOut.find((p) => p.full)?.full : null;
@@ -148,8 +148,23 @@ export async function sessionDefaultNotes(sessionId: string): Promise<string[]> 
 export const sessionBrochurePdf = async (sessionId: string, forName?: string | null) => brochurePdf(await brochureData(sessionId, forName));
 
 /* ---------- personalised brochure: the client's own photos (cover, « Vos photos » pages, products illustrated) */
-export interface ClientBrochureOpts { pages: 'all' | 'favorites' | 'none'; products: boolean }
-export const CLIENT_BROCHURE_DEFAULT: ClientBrochureOpts = { pages: 'favorites', products: true };
+/** productIds: products illustrated with the client's photos (null = digital files and paper prints); the others keep their own image. */
+export interface ClientBrochureOpts { pages: 'all' | 'favorites' | 'none'; products: boolean; productIds?: string[] | null }
+export const CLIENT_BROCHURE_DEFAULT: ClientBrochureOpts = { pages: 'favorites', products: true, productIds: null };
+/** By default only the digital files and the paper prints show the client's photos. */
+export const defaultPhotoProduct = (p: { category: string; name: string }) => p.category === 'numerique' || /tirage/i.test(p.name);
+export const usesClientPhoto = (p: { id?: string; category: string; name: string }, o: ClientBrochureOpts) =>
+  o.products && (o.productIds ? !!p.id && o.productIds.includes(p.id) : defaultPhotoProduct(p));
+/** Products offered in the brochure of the registration's session (with a price), for the « illustrated with the client's photos » choice. */
+export async function clientBrochureProducts(registrationId: string) {
+  const r = await one<{ session_id: string }>('SELECT session_id FROM session_registrations WHERE id=?', [registrationId]);
+  if (!r) return [];
+  const s = await one<{ price_list_id: string | null }>('SELECT price_list_id FROM sessions WHERE id=?', [r.session_id]);
+  const rows = s?.price_list_id ? await getPriceItems(s.price_list_id) : [];
+  const frame = parsePrintFrame((await getSettings()).print_frame)?.frame;
+  const variants = (await listVariants()).filter((v) => v.active && rows.some((x) => x.kind === 'variant' && x.ref_id === v.id && x.enabled));
+  return (await listProducts()).filter((p) => p.active && p.id !== frame && variants.some((v) => v.product_id === p.id)).map((p) => ({ id: p.id, name: p.name, category: p.category }));
+}
 export async function clientBrochureOpts(): Promise<ClientBrochureOpts> {
   try { return { ...CLIENT_BROCHURE_DEFAULT, ...JSON.parse((await getSettings()).client_brochure || '{}') }; } catch { return { ...CLIENT_BROCHURE_DEFAULT }; }
 }
@@ -190,7 +205,7 @@ export async function clientBrochurePdf(registrationId: string, opts?: ClientBro
   }))).filter((x): x is NonNullable<typeof x> => !!x);
   if (pick.products.length) {
     const imgs = (await Promise.all(pick.products.slice(0, 12).map(async (p) => { const u = await url(p, true); return u ? cropForPdf(u, 1, 480) : null; }))).filter((x): x is string => !!x);
-    if (imgs.length) d.products.filter((p) => p.variants.length).forEach((p, i) => { p.image = imgs[i % imgs.length]; });
+    if (imgs.length) d.products.filter((p) => p.variants.length && usesClientPhoto(p, o)).forEach((p, i) => { p.image = imgs[i % imgs.length]; });
   }
   return { pdf: brochurePdf(d), name: `brochure-${slug(r.family_name)}.pdf`, photos: photos.length };
 }

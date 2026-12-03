@@ -3,9 +3,11 @@ import { FileImage } from 'lucide-react';
 import { Button, IconButton, Loading, Modal, Segmented, Toggle, useAsync, cx } from './ui';
 import { PhotoImg, Stars } from './PhotoGallery';
 import { listPhotos } from '../services/photos';
-import { clientBrochureOpts, clientBrochurePdf, getBrochurePhoto, pickClientPhotos, saveClientBrochureOpts, setBrochurePhoto, type ClientBrochureOpts } from '../services/documents';
+import { clientBrochureOpts, clientBrochurePdf, clientBrochureProducts, usesClientPhoto, getBrochurePhoto, pickClientPhotos, saveClientBrochureOpts, setBrochurePhoto, type ClientBrochureOpts } from '../services/documents';
 import { saveFile, PDF_FILTER } from '../lib/files';
 import { act } from '../lib/act';
+
+const CAT: Record<string, string> = { numerique: 'numérique', impression: 'impression', option: 'option' };
 
 /** « Brochure personnalisée » button (icon or full button) + its dialog. */
 export function ClientBrochureButton({ registrationId, familyName, full }: { registrationId: string; familyName: string; full?: boolean }) {
@@ -22,8 +24,8 @@ export function ClientBrochureButton({ registrationId, familyName, full }: { reg
 
 function ClientBrochureDialog({ registrationId, familyName, onClose }: { registrationId: string; familyName: string; onClose: () => void }) {
   const data = useAsync(async () => {
-    const [photos, opts, cover] = await Promise.all([listPhotos(registrationId), clientBrochureOpts(), getBrochurePhoto(registrationId)]);
-    return { photos, opts, cover };
+    const [photos, opts, cover, products] = await Promise.all([listPhotos(registrationId), clientBrochureOpts(), getBrochurePhoto(registrationId), clientBrochureProducts(registrationId)]);
+    return { photos, opts, cover, products };
   }, [registrationId]);
   const [opts, setOpts] = useState<ClientBrochureOpts | null>(null);
   const [cover, setCover] = useState<string | null | undefined>(undefined);
@@ -64,7 +66,23 @@ function ClientBrochureDialog({ registrationId, familyName, onClose }: { registr
             <Segmented value={o.pages} onChange={(v) => setOpts({ ...o, pages: v })} options={[{ id: 'favorites', label: 'Favorites' }, { id: 'all', label: 'Toutes' }, { id: 'none', label: 'Aucune' }]} />
             <span className="text-[12px] text-mist-400">{pick!.pages.length} photo(s){o.pages === 'favorites' && !d.photos.some((p) => p.rating > 0) ? ' — aucune notée : toutes' : ''}</span>
           </div>
-          <Toggle checked={o.products} onChange={(v) => setOpts({ ...o, products: v })} label="Illustrer les tirages et produits avec ses photos (au lieu des photos d’exemple)" />
+          <div>
+            <Toggle checked={o.products} onChange={(v) => setOpts({ ...o, products: v })} label="Illustrer des produits avec ses photos (au lieu des images d’origine)" />
+            {o.products && (
+              <div className="mt-3 rounded-xl bg-ink-900 p-3">
+                <div className="mb-2 flex items-center gap-3 text-[12px] text-mist-400">Produits illustrés avec ses photos ; les autres gardent leur image d’origine.
+                  {o.productIds && <button className="text-gold-300 hover:text-gold-200" onClick={() => setOpts({ ...o, productIds: null })}>Par défaut (fichiers numériques + tirages papier)</button>}</div>
+                {!d.products.length ? <div className="text-[12.5px] text-mist-400">Aucun produit avec un prix dans cette séance.</div> : (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">{d.products.map((p) => {
+                    const on = usesClientPhoto(p, o);
+                    const toggle = () => {
+                      const cur = d.products.filter((x) => usesClientPhoto(x, o)).map((x) => x.id);
+                      setOpts({ ...o, productIds: on ? cur.filter((id) => id !== p.id) : [...cur, p.id] });
+                    };
+                    return <label key={p.id} className="flex cursor-pointer items-center gap-2 text-[13px]"><input type="checkbox" className="accent-gold-400" checked={on} onChange={toggle} />{p.name}<span className="text-[11.5px] text-mist-500">{CAT[p.category] ?? ''}</span></label>;
+                  })}</div>)}
+              </div>)}
+          </div>
         </div>
       )}
     </Modal>

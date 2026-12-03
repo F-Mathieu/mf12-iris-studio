@@ -1008,7 +1008,15 @@ describe('photos de séance', () => {
     await ph.setRating(ps0[1].id, 2); await ph.setRating(ps0[3].id, 5);
     const ps = await ph.listPhotos(x.reg.id);
     const def = await D.clientBrochureOpts();
-    expect(def).toEqual({ pages: 'favorites', products: true });
+    expect(def).toEqual({ pages: 'favorites', products: true, productIds: null });
+    // by default only digital files and paper prints get the client's photos
+    expect(D.usesClientPhoto({ id: 'a', category: 'numerique', name: 'Fichier HD' }, def)).toBe(true);
+    expect(D.usesClientPhoto({ id: 'b', category: 'impression', name: 'Tirage photo petit format' }, def)).toBe(true);
+    expect(D.usesClientPhoto({ id: 'c', category: 'impression', name: 'Acrylique' }, def)).toBe(false);
+    expect(D.usesClientPhoto({ id: 'c', category: 'impression', name: 'Acrylique' }, { ...def, productIds: ['c'] })).toBe(true);
+    expect(D.usesClientPhoto({ id: 'a', category: 'numerique', name: 'Fichier HD' }, { ...def, productIds: ['c'] })).toBe(false);
+    expect(D.usesClientPhoto({ id: 'a', category: 'numerique', name: 'Fichier HD' }, { ...def, products: false })).toBe(false);
+    expect((await D.clientBrochureProducts(x.reg.id)).length).toBeGreaterThan(0);
     let pick = D.pickClientPhotos(ps, null, def);
     expect(pick.cover?.number).toBe('10'); // best rated
     expect(pick.pages.map((p) => p.number)).toEqual(['2', '10']);
@@ -1019,8 +1027,8 @@ describe('photos de séance', () => {
     expect(pick.products).toEqual([]);
     expect(D.pickClientPhotos(ps.map((p) => ({ ...p, rating: 0 })), null, def).pages).toHaveLength(4); // none rated: all
     expect(D.pickClientPhotos(ps, null, { pages: 'none', products: true }).pages).toEqual([]);
-    await D.saveClientBrochureOpts({ pages: 'all', products: true });
-    expect(await D.clientBrochureOpts()).toEqual({ pages: 'all', products: true });
+    await D.saveClientBrochureOpts({ pages: 'all', products: true, productIds: ['x'] });
+    expect(await D.clientBrochureOpts()).toEqual({ pages: 'all', products: true, productIds: ['x'] });
     await D.setBrochurePhoto(x.reg.id, ps[2].id);
     expect(await D.getBrochurePhoto(x.reg.id)).toBe(ps[2].id);
     const r = await D.clientBrochurePdf(x.reg.id);
