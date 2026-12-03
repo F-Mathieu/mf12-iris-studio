@@ -1649,6 +1649,14 @@ describe('postproduction : clients à relancer', () => {
     expect(line.slice(0, 4)).toEqual([rows[0].family, 'Léa', '06 12 34 56 78', 'famille@example.test']);
     expect(line).toContain('Préfère les SMS');
     expect(line).toHaveLength(PR.AWAITING_CSV_HEADERS.length);
+    // reminders noted (call / SMS) -> last one per order
+    const FU = await import('../services/followups');
+    expect((await FU.lastValidationReminders()).get(o.id)).toBeUndefined();
+    await FU.noteValidationReminder(o.id, 'tel');
+    await FU.noteValidationReminder(o.id, 'sms');
+    expect((await FU.lastValidationReminders()).get(o.id)).toMatchObject({ via: 'sms' });
+    const { DEFAULT_BAT_FOLLOWUP, fillMail } = await import('../lib/followUpMail');
+    expect(fillMail(DEFAULT_BAT_FOLLOWUP, { bonjour: 'Bonjour Léa,', numero: o.number, seance: 'Noël', date: '20/11/2026', liste: 'Acrylique', signature: 'MF' })).toContain('Acrylique');
     // other session filter, deleted tasks not listed
     expect(await PR.awaitingValidationRows('autre')).toEqual([]);
     await PR.deleteTasks(tasks.map((t) => t.id));

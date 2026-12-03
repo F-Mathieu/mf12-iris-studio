@@ -5,7 +5,7 @@
 import { auditStmt, batch, getSettings, one, sel } from './base';
 import { composeMail, type MailResult } from './mail';
 import { clientName, sellerInfo } from './invoices';
-import { DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, fillMail } from '../lib/followUpMail';
+import { DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, fillMail } from '../lib/followUpMail';
 import { signatureOf } from '../lib/invoiceMail';
 import { instalmentStatus, schedule, type PaymentPlan } from '../lib/pricing';
 import { addDays } from '../lib/weddingTexts';
@@ -107,3 +107,28 @@ export async function sendFollowUp(kind: FollowUpKind, orderId: string): Promise
 
 /** « Ne pas relancer / ne pas demander d'avis » : removes the item (for 7 days for follow-ups, for good for a review). */
 export const dismissFollowUp = (kind: FollowUpKind, orderId: string) => batch([auditStmt('order', orderId, ACTION[kind], { dismissed: true })]);
+
+/* ---------- clients awaiting validation (BAT / montage sent): reminder by e-mail, or a call / SMS noted by hand */
+export type ValidationVia = 'mail' | 'tel' | 'sms';
+export const VIA_LABEL: Record<ValidationVia, string> = { mail: 'e-mail', tel: 'appel', sms: 'SMS' };
+/** Last reminder per order (date + how). */
+export async function lastValidationReminders(): Promise<Map<string, { date: string; via: ValidationVia }>> {
+  const rows = await sel<{ entity_id: string; created_at: string; details: string | null }>(
+    "SELECT entity_id, created_at, details FROM audit_logs WHERE entity='order' AND action='relance_validation' ORDER BY created_at");
+  const m = new Map<string, { date: string; via: ValidationVia }>();
+  for (const r of rows) { let via: ValidationVia = 'mail'; try { via = JSON.parse(r.details ?? '{}').via ?? 'mail'; } catch { /* ignore */ } m.set(r.entity_id, { date: r.created_at.slice(0, 10), via }); }
+  return m;
+}
+export const noteValidationReminder = (orderId: string, via: ValidationVia) => batch([auditStmt('order', orderId, 'relance_validation', { via })]);
+/** Reminder e-mail for an order awaiting validation (list of the creations, date the BAT was sent). */
+export async function sendValidationReminder(orderId: string): Promise<MailResult> {
+  const { awaitingValidationRows } = await import('./production');
+  const o = (await awaitingValidationRows()).find((r) => r.order_id === orderId);
+  if (!o) throw new Error('Cette commande n’est plus en attente de validation.');
+  const [s, seller] = await Promise.all([getSettings(), sellerInfo()]);
+  const vars: Record<string, string> = { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), seance: o.session, numero: o.order_number,
+    montant: eur(o.total_cents), date: fmtDate(o.bat_sent ?? o.since), validite: '', lien_avis: '', liste: o.tasks.replace(/ ; /g, ', '), signature: signatureOf(seller) };
+  const how = await composeMail({ to: (o.email ?? '').trim(), subject: `Validation de vos visuels — ${o.session}`, body: fillMail(s.bat_followup_mail || DEFAULT_BAT_FOLLOWUP, vars), files: [] });
+  await noteValidationReminder(orderId, 'mail');
+  return how;
+}

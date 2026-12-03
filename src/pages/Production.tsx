@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowUpToLine, CheckSquare, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
+import { ArrowUpToLine, CheckSquare, Copy, Mail, MessageSquare, Phone, ExternalLink, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { SupplierOrderBadge, TaskBadge } from '../components/badges';
 import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
@@ -15,6 +15,8 @@ import { fmtDate, slug } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { ORIENTATION_LABEL } from '../lib/formatsGuide';
 import { act } from '../lib/act';
+import { FamilyFlags, useFamilyFlags } from '../components/FamilyFlags';
+import { lastValidationReminders, noteValidationReminder, sendValidationReminder, VIA_LABEL, type ValidationVia } from '../services/followups';
 
 export default function Production() {
   const sessions = useAsync(() => listSessions({ includeArchived: true }), []);
@@ -53,6 +55,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string[]>([]);
   const [noteTask, setNoteTask] = useState<Task | null>(null);
+  const [awaitOpen, setAwaitOpen] = useState(false);
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<TaskStatus | null>(null);
   const [overCard, setOverCard] = useState<string | null>(null);
@@ -155,8 +158,8 @@ function TasksView({ sessionId }: { sessionId?: string }) {
         {sel.length > 0 && <Select className="w-44" value="" onChange={(e) => e.target.value && act(() => setTaskPriority(sel, Number(e.target.value)).then(data.reload))}><option value="">Urgence…</option>{PRIORITY_LABEL.map((l, i) => <option key={l} value={i}>{l}</option>)}</Select>}
         {sel.length > 0 && <Select className="w-56" value="" onChange={(e) => e.target.value && change(sel, e.target.value as TaskStatus).then(() => setSel([]))}><option value="">{sel.length} sélection(s) → statut…</option>{Object.entries(TASK_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}
         {(() => { const n = new Set((data.data ?? []).filter((t) => t.status === 'attente_validation' && !t.deleted_at).map((t) => t.order_id)).size; return (
-          <Button variant="ghost" icon={<PhoneCall className="size-4" />} disabled={!n} onClick={exportAwaiting}
-            title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''} — CSV</Button>); })()}
+          <Button variant="ghost" icon={<PhoneCall className="size-4" />} disabled={!n} onClick={() => setAwaitOpen(true)}
+            title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''}</Button>); })()}
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>
         <Button icon={<FileDown className="size-4" />} onClick={pdf}>Fiche de production</Button>
       </div>
@@ -195,6 +198,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-2">{ts.map((t) => <Fragment key={t.id}>{TaskCard({ t })}</Fragment>)}</div></div>
         ))}</div>
       )}
+      {awaitOpen && <AwaitingDialog sessionId={sessionId} onClose={() => setAwaitOpen(false)} onCsv={exportAwaiting} />}
       <NoteDialog task={noteTask} onClose={() => setNoteTask(null)} onSave={(n) => act(() => setTaskNotes(noteTask!.id, n).then(data.reload)).then(() => setNoteTask(null))} />
     </>
   );
@@ -302,6 +306,58 @@ function SupplierOrderDialog({ order, onClose, onSaved }: { order: SupplierOrder
       <div className="mt-4 max-h-60 overflow-auto rounded-xl border border-ink-700 text-[13px]">
         {lines.data?.map((l) => <div key={l.id} className="flex justify-between border-b border-ink-700/50 px-3 py-2 last:border-0"><span>{l.product_name} {l.variant_name} × {l.qty}</span><span className="text-mist-400">{l.family_name} · {l.order_number}</span></div>)}
       </div>
+    </Modal>
+  );
+}
+
+/** Clients awaiting validation (BAT / montage sent): contact details, waiting time, last reminder, actions. */
+function AwaitingDialog({ sessionId, onClose, onCsv }: { sessionId?: string; onClose: () => void; onCsv: () => void }) {
+  const nav = useNavigate();
+  const data = useAsync(async () => {
+    const [rows, last] = await Promise.all([awaitingValidationRows(sessionId), lastValidationReminders()]);
+    return rows.map((r) => ({ ...r, last: last.get(r.order_id) ?? null }));
+  }, [sessionId]);
+  const rows = data.data ?? [];
+  const flags = useFamilyFlags(data.data ? rows.map((r) => r.family_id) : undefined);
+  const copy = (txt: string, what: string) => act(() => navigator.clipboard.writeText(txt), `${what} copié`);
+  const note = (id: string, via: ValidationVia) => act(() => noteValidationReminder(id, via).then(data.reload), `Relance par ${VIA_LABEL[via]} notée`);
+  const mail = (id: string) => act(() => sendValidationReminder(id).then(data.reload), 'E-mail de relance préparé');
+  const tone = (d: number | null) => (d == null ? 'text-mist-400' : d > 14 ? 'text-red-300' : d > 7 ? 'text-amber-300' : 'text-mist-300');
+  return (
+    <Modal open onClose={onClose} size="xl" title={`À relancer — en attente de validation (${rows.length})`}
+      subtitle="Clients à qui un BAT / montage a été envoyé et qui n’ont pas encore validé. Les plus anciens en premier."
+      footer={<><Button variant="ghost" icon={<Download className="size-4" />} onClick={onCsv} disabled={!rows.length}>Exporter en CSV</Button><div className="flex-1" /><Button onClick={onClose}>Fermer</Button></>}>
+      {data.loading && !data.data ? <Loading /> : !rows.length ? <Empty icon={<PhoneCall className="size-5" />} title="Personne à relancer" text="Aucune création n’est en attente de validation client." /> : (
+        <div className="space-y-2">{rows.map((r) => (
+          <div key={r.order_id} className="rounded-xl border border-ink-700 bg-ink-900 p-3">
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+              <div className="min-w-[220px] flex-1">
+                <div className="flex flex-wrap items-center gap-2 font-medium">{[r.first, r.family].filter(Boolean).join(' ')}<FamilyFlags flag={flags.data?.get(r.family_id)} compact /></div>
+                <div className="text-[12px] text-mist-400">{r.session}{r.session_date ? ` · ${fmtDate(r.session_date)}` : ''}{r.appt_date ? ` · RDV ${fmtDate(r.appt_date)}${r.appt_time ? ` ${r.appt_time}` : ''}` : ''} · {r.order_number}</div>
+                <div className="mt-1 text-[12.5px] text-mist-300">{r.tasks}</div>
+                {r.family_notes && <div className="mt-1 text-[12px] italic text-mist-400">{r.family_notes}</div>}
+              </div>
+              <div className="w-[230px] space-y-1 text-[12.5px]">
+                {r.phone ? <div className="flex items-center gap-2"><Phone className="size-3.5 text-mist-400" /><span className="font-mono">{r.phone}</span><button title="Copier le téléphone" className="text-mist-500 hover:text-mist-100" onClick={() => copy(r.phone!, 'Téléphone')}><Copy className="size-3.5" /></button></div> : <div className="text-mist-500">Pas de téléphone</div>}
+                {r.email ? <div className="flex items-center gap-2"><Mail className="size-3.5 text-mist-400" /><span className="truncate">{r.email}</span><button title="Copier l’e-mail" className="text-mist-500 hover:text-mist-100" onClick={() => copy(r.email!, 'E-mail')}><Copy className="size-3.5" /></button></div> : <div className="text-mist-500">Pas d’e-mail</div>}
+              </div>
+              <div className="w-[190px] text-[12.5px]">
+                <div className={cx('font-medium', tone(r.waiting_days))}>{r.waiting_days != null ? `${r.waiting_days} jour(s) d’attente` : '—'}</div>
+                <div className="text-mist-400">{r.bat_sent ? `BAT envoyé le ${fmtDate(r.bat_sent)}` : `Depuis le ${fmtDate(r.since)}`}</div>
+                <div className="text-mist-400">{r.last ? `Relancé le ${fmtDate(r.last.date)} (${VIA_LABEL[r.last.via]})` : 'Jamais relancé'}</div>
+                {r.total_cents - r.paid > 0 && <div className="text-mist-400">Reste à payer : {eur(r.total_cents - r.paid)}</div>}
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-ink-700 pt-2">
+              <Button variant="ghost" icon={<Mail className="size-4" />} disabled={!r.email} onClick={() => mail(r.order_id)}>E-mail de relance</Button>
+              <Button variant="ghost" icon={<Phone className="size-4" />} onClick={() => note(r.order_id, 'tel')}>Appel fait</Button>
+              <Button variant="ghost" icon={<MessageSquare className="size-4" />} onClick={() => note(r.order_id, 'sms')}>SMS envoyé</Button>
+              <div className="flex-1" />
+              <Button variant="ghost" icon={<ExternalLink className="size-4" />} onClick={() => { onClose(); nav(`/commandes/${r.order_id}`); }}>Ouvrir la commande</Button>
+            </div>
+          </div>
+        ))}</div>
+      )}
     </Modal>
   );
 }

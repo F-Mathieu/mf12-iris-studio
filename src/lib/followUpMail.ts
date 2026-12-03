@@ -33,6 +33,15 @@ Merci encore pour votre confiance,
 
 {signature}`;
 
+export const DEFAULT_BAT_FOLLOWUP = `{bonjour}
+
+Je reviens vers vous au sujet de votre commande {numero} (« {seance} ») : je vous ai envoyé le {date} les visuels à valider ({liste}).
+
+Dès que vous me donnez votre accord (ou vos éventuelles modifications), je lance la finalisation et l’impression.
+
+Belle journée,
+{signature}`;
+
 /** Replaces {variables}; removes the review-link line when no link is configured. */
 export function fillMail(template: string, vars: Record<string, string>): string {
   return template
