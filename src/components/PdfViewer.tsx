@@ -69,3 +69,28 @@ export function PdfViewer({ docId, page, title, onClose }: { docId: string; page
     </div>
   );
 }
+
+/** First page of a PDF (bytes) drawn in a canvas, at the width of its box (previews). */
+export function PdfPageCanvas({ bytes, className }: { bytes: Uint8Array | null; className?: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!bytes) return;
+    let off = false;
+    (async () => {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+      const doc = (await pdfjs.getDocument({ data: bytes.slice() }).promise) as unknown as PdfDoc;
+      const p = await doc.getPage(1);
+      const el = canvas.current;
+      if (!el || off) return;
+      const v1 = p.getViewport({ scale: 1 });
+      const dpr = window.devicePixelRatio || 1;
+      const vp = p.getViewport({ scale: ((el.parentElement?.clientWidth || 380) / v1.width) * dpr });
+      el.width = vp.width; el.height = vp.height;
+      el.style.width = '100%'; el.style.height = 'auto';
+      await p.render({ canvasContext: el.getContext('2d')!, viewport: vp }).promise;
+    })().catch(() => {});
+    return () => { off = true; };
+  }, [bytes]);
+  return <div className={className}><canvas ref={canvas} className="block w-full rounded-lg bg-white" /></div>;
+}

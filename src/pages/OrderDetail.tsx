@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Ban, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, useAsync, useConfirm } from '../components/ui';
+import { Ban, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderBadge, PayBadge } from '../components/badges';
 import { confirmAndDeleteOrder } from '../components/deleteOrder';
-import { addPayment, cancelOrder, deletePayment, duplicateOrder, getOrderDetail, PAYMENT_METHODS, setPaymentPlan, type PaymentMethod } from '../services/orders';
+import { addPayment, cancelOrder, deletePayment, duplicateOrder, getOrderDetail, PAYMENT_METHODS, paymentLabel, setPaymentPlan, type PaymentMethod } from '../services/orders';
+import { findGiftCard, GIFT_STATUS, payWithGiftCard } from '../services/giftCards';
 import { invoicePdfOf, orderInvoicePdf, orderRecapPdf } from '../services/documents';
 import { activeInvoice, invoicesOfOrder, type InvoiceRow } from '../services/invoices';
 import { emailInvoice, emailOrderRecap } from '../services/mail';
@@ -176,8 +177,8 @@ export default function OrderDetail() {
             <div className="divide-y divide-ink-700/50 border-t border-ink-700">
               {payments.map((p) => (
                 <div key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px]">
-                  <span className="text-mist-400 tabular">{fmtDate(p.paid_at)}</span><Badge>{PAYMENT_METHODS[p.method]}</Badge>
-                  <span className="flex-1 truncate text-mist-400">{p.note}</span><span className="font-medium tabular">{eur(p.amount_cents)}</span>
+                  <span className="text-mist-400 tabular">{fmtDate(p.paid_at)}</span><Badge tone={p.gift_card_id ? 'gold' : undefined}>{paymentLabel(p)}</Badge>
+                  <span className="flex-1 truncate text-mist-400">{p.gift_card_id ? p.note?.replace(/^Bon cadeau /, '') : p.note}</span><span className="font-medium tabular">{eur(p.amount_cents)}</span>
                   <IconButton title="Supprimer ce règlement" onClick={async () => (await confirm({ title: 'Supprimer ce règlement ?', danger: true, confirm: 'Supprimer' })) && act(() => deletePayment(p.id).then(d.reload))}><Trash2 className="size-3.5" /></IconButton>
                 </div>
               ))}
@@ -229,28 +230,43 @@ export default function OrderDetail() {
           onSave={async (photos) => { if (await act(() => setItemPhotos(line.key, photos), 'Photos enregistrées') !== undefined) { setPhotoLine(null); d.reload(); } }} /> : null;
       })()}
       {quoteOpen && <QuoteDialog orderId={id} onClose={() => setQuoteOpen(false)} />}
-      <PaymentDialog open={payOpen} balance={balance} suggested={nextDue?.remaining_cents} suggestedLabel={nextDue ? `Échéance n° ${nextDue.n} du ${fmtDate(nextDue.date)}` : undefined} onClose={() => setPayOpen(false)} onSave={async (p) => { if (await act(() => addPayment(id, p), 'Règlement enregistré') !== undefined) { setPayOpen(false); d.reload(); } }} />
+      <PaymentDialog open={payOpen} balance={balance} suggested={nextDue?.remaining_cents} suggestedLabel={nextDue ? `Échéance n° ${nextDue.n} du ${fmtDate(nextDue.date)}` : undefined} onClose={() => setPayOpen(false)} onSave={async (p) => { if (await act(() => (p.giftCardId ? payWithGiftCard(id, p.giftCardId, p.amount_cents, p.paid_at) : addPayment(id, p)), p.giftCardId ? 'Règlement par bon cadeau enregistré' : 'Règlement enregistré') !== undefined) { setPayOpen(false); d.reload(); } }} />
       <PlanDialog open={planOpen} initial={{ due: o.payment_due_date, note: o.payment_note }} onClose={() => setPlanOpen(false)} onSave={async (due, note) => { await act(() => setPaymentPlan(id, due, note), 'Échéance enregistrée'); setPlanOpen(false); d.reload(); }} />
     </>
   );
 }
 
-function PaymentDialog({ open, balance, suggested, suggestedLabel, onClose, onSave }: { open: boolean; balance: number; suggested?: number; suggestedLabel?: string; onClose: () => void; onSave: (p: { amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null }) => void }) {
+function PaymentDialog({ open, balance, suggested, suggestedLabel, onClose, onSave }: { open: boolean; balance: number; suggested?: number; suggestedLabel?: string; onClose: () => void; onSave: (p: { amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null; giftCardId?: string }) => void }) {
   const [amount, setAmount] = useState<number | null>(null);
-  const [method, setMethod] = useState<PaymentMethod>('carte');
+  const [method, setMethod] = useState<PaymentMethod | 'bon'>('carte');
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState('');
-  const a = amount ?? suggested ?? balance;
+  const [code, setCode] = useState('');
+  const card = useAsync(async () => (method === 'bon' && code.trim() ? findGiftCard(code, date) : null), [method, code, date]);
+  const g = card.data;
+  const gOk = !!g && (g.status === 'valide' || g.status === 'partiel');
+  const a = amount ?? (method === 'bon' && gOk ? Math.min(balance, g!.balance_cents) : suggested ?? balance);
+  const tooMuch = method === 'bon' && gOk && a > g!.balance_cents;
   return (
     <Modal open={open} onClose={onClose} title="Enregistrer un règlement" subtitle={`Solde restant : ${eur(balance)}${suggestedLabel ? ` · ${suggestedLabel}` : ''}`} size="sm"
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!(a > 0) || a > balance} onClick={() => onSave({ amount_cents: a, method, paid_at: date, note: note || null })}>{a === balance ? 'Marquer comme payé' : 'Enregistrer le paiement partiel'}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!(a > 0) || a > balance || (method === 'bon' && (!gOk || tooMuch))} onClick={() => onSave(method === 'bon' ? { amount_cents: a, method: 'autre', paid_at: date, note: null, giftCardId: g!.id } : { amount_cents: a, method, paid_at: date, note: note || null })}>{a === balance ? 'Marquer comme payé' : 'Enregistrer le paiement partiel'}</Button></>}>
       <div className="grid grid-cols-2 gap-4">
         <Field label="Montant reçu" hint={a < balance ? `Solde après règlement : ${eur(balance - a)}` : 'Règlement complet'}><MoneyInput autoFocus value={a} onChange={setAmount} /></Field>
         <Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <div className="col-span-2 flex flex-wrap gap-2">
-          {(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((k) => <Button key={k} size="sm" variant={method === k ? 'gold' : 'subtle'} onClick={() => setMethod(k)}>{PAYMENT_METHODS[k]}</Button>)}
+          {(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((k) => <Button key={k} size="sm" variant={method === k ? 'gold' : 'subtle'} onClick={() => { setMethod(k); setAmount(null); }}>{PAYMENT_METHODS[k]}</Button>)}
+          <Button size="sm" variant={method === 'bon' ? 'gold' : 'subtle'} icon={<Gift className="size-3.5" />} onClick={() => { setMethod('bon'); setAmount(null); }}>Bon cadeau</Button>
         </div>
-        <Field label="Note (facultatif — ne saisissez jamais de numéro de carte)" className="col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="N° de chèque, banque…" /></Field>
+        {method === 'bon' ? (
+          <div className="col-span-2 space-y-2">
+            <Field label="N° du bon cadeau"><Input autoFocus value={code} onChange={(e) => { setCode(e.target.value); setAmount(null); }} placeholder="BC2026-0001" /></Field>
+            {code.trim() && !card.loading && (!g ? <div className="text-[12.5px] text-red-300">Aucun bon avec ce numéro.</div>
+              : <div className={cx('rounded-lg px-3 py-2 text-[12.5px]', gOk ? 'bg-emerald-500/10 text-emerald-200' : 'bg-red-500/10 text-red-200')}>
+                  {g.number} · {g.kind === 'prestation' ? g.label : 'Montant'} · {GIFT_STATUS[g.status]} — solde {eur(g.balance_cents)}{g.expires_at ? ` · valable jusqu’au ${fmtDate(g.expires_at)}` : ''}{g.beneficiary ? ` · pour ${g.beneficiary}` : ''}
+                  {tooMuch && <div>Le montant dépasse le solde du bon.</div>}</div>)}
+            <div className="text-[11.5px] text-mist-400">Déjà encaissé à la vente du bon : ce règlement n’est pas une nouvelle recette.</div>
+          </div>
+        ) : <Field label="Note (facultatif — ne saisissez jamais de numéro de carte)" className="col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="N° de chèque, banque…" /></Field>}
       </div>
     </Modal>
   );

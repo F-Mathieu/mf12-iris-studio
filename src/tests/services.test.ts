@@ -1722,3 +1722,63 @@ describe('postproduction : clients à relancer', () => {
     expect(await PR.awaitingValidationRows(x.sid)).toEqual([]);
   });
 });
+
+describe('bons cadeaux', () => {
+  it('vente (recette), numérotation, règlement d’une commande (hors recettes), solde, validité, annulation', async () => {
+    const G = await import('../services/giftCards');
+    const { receipts } = await import('../services/compta');
+    const { getOrderDetail, deletePayment } = await import('../services/orders');
+    expect(G.defaultExpiry('2026-12-03', 12)).toBe('2027-12-03');
+    expect(G.defaultExpiry('2026-01-31', 1)).toBe('2026-02-28');
+    expect(G.defaultExpiry('2026-12-03', 0)).toBeNull();
+    expect(await G.giftMonths()).toBe(12);
+    await expect(G.saveGiftCard({ kind: 'prestation', amount_cents: 15000, sold_at: '2026-12-03', method: 'carte' })).rejects.toThrow(/prestation/);
+    const a = await G.saveGiftCard({ kind: 'montant', amount_cents: 10000, sold_at: '2026-12-03', method: 'carte', buyer_name: 'Marie Durand', beneficiary: 'Léa', expires_at: '2027-12-03' });
+    const b = await G.saveGiftCard({ kind: 'prestation', amount_cents: 15000, price_cents: 13500, label: 'Séance iris famille', sold_at: '2026-12-05', method: 'especes' });
+    const ga = (await G.getGiftCard(a))!, gb = (await G.getGiftCard(b))!;
+    expect([ga.number, gb.number]).toEqual(['BC2026-0001', 'BC2026-0002']);
+    expect((await G.findGiftCard('bc2026-1'))?.id).toBe(a);
+    expect((await G.findGiftCard('2026-0002'))?.id).toBe(b);
+    expect(await G.findGiftCard('xyz')).toBeNull();
+    // the book: sale price on the sale date
+    let book = await receipts('2026-12-01', '2026-12-31');
+    expect(book.filter((r) => r.gift).map((r) => [r.date, r.amount_cents])).toEqual([['2026-12-03', 10000], ['2026-12-05', 13500]]);
+    // pay an order with the card: not a new receipt, balance decreases
+    const x = await setupSale();
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 }] }, 'validee');
+    await expect(G.payWithGiftCard(o.id, a, 12000, '2026-12-10')).rejects.toThrow(/solde du bon/);
+    await G.payWithGiftCard(o.id, a, 6000, '2026-12-10');
+    expect((await G.getGiftCard(a))).toMatchObject({ used_cents: 6000, balance_cents: 4000, status: 'partiel', uses: 1 });
+    book = await receipts('2026-12-01', '2026-12-31');
+    expect(book.map((r) => r.amount_cents).sort()).toEqual([10000, 13500].sort());
+    const det = (await getOrderDetail(o.id))!;
+    expect(det.payments[0]).toMatchObject({ amount_cents: 6000, gift_card_id: a, note: 'Bon cadeau BC2026-0001' });
+    expect((await G.giftCardUses(a))[0].order_id).toBe(o.id);
+    // locked once used
+    await expect(G.saveGiftCard({ ...G.giftInputOf(ga), amount_cents: 20000 })).rejects.toThrow(/déjà été utilisé/);
+    await G.saveGiftCard({ ...G.giftInputOf(ga), beneficiary: 'Léa et Tom', design: { theme: 'noel' } });
+    expect((await G.getGiftCard(a))!.beneficiary).toBe('Léa et Tom');
+    await expect(G.cancelGiftCard(a, true)).rejects.toThrow(/utilisé/);
+    // expiry
+    await G.payWithGiftCard(o.id, a, 4000, '2026-12-11');
+    expect((await G.getGiftCard(a))!.status).toBe('utilise');
+    await deletePayment(det.payments[0].id); // balance back
+    expect((await G.getGiftCard(a))!.balance_cents).toBe(6000);
+    await expect(G.payWithGiftCard(o.id, a, 1000, '2028-01-01')).rejects.toThrow(/expiré/);
+    expect((await G.getGiftCard(a, '2028-01-01'))!.status).toBe('expire');
+    // cancel an unused card with refund: negative receipt on the cancellation date
+    await G.cancelGiftCard(b, true, '2026-12-20');
+    expect((await G.getGiftCard(b))).toMatchObject({ status: 'annule', balance_cents: 0 });
+    book = await receipts('2026-12-01', '2026-12-31');
+    expect(book.filter((r) => r.gift).map((r) => r.amount_cents)).toEqual([10000, 13500, -13500]);
+    await expect(G.payWithGiftCard(o.id, b, 1000, '2026-12-21')).rejects.toThrow(/annulé/);
+    // PDF visual: value, number, no sale price
+    const { pdf, name } = await G.giftCardPdfOf(a);
+    const txt = new TextDecoder('latin1').decode(pdf);
+    for (const w of ['Bon cadeau', 'BC2026-0001', '100,00', 'Léa et Tom', 'Marie Durand']) expect(txt).toContain(w);
+    expect(name).toBe('bon-cadeau-BC2026-0001-lea-et-tom.pdf');
+    const tb = new TextDecoder('latin1').decode((await G.giftCardPdfOf(b)).pdf);
+    expect(tb).toContain('ance iris famille');
+    expect(tb).not.toContain('135,00');
+  });
+});

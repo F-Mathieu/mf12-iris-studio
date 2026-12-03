@@ -44,7 +44,7 @@ export const VAT_NOTE = 'Prix en euros, TVA non applicable, art. 293 B du CGI.';
 
 const W = 210, H = 297, M = 14;
 /** Accent colour of the session's theme (universe present_theme), gold by default. */
-const ACCENTS: Record<string, [number, number, number]> = { noel: [178, 38, 52], fete_meres: [205, 112, 140], halloween: [226, 118, 34], rentree: [46, 139, 87], iris: [74, 122, 196] };
+export const ACCENTS: Record<string, [number, number, number]> = { noel: [178, 38, 52], fete_meres: [205, 112, 140], halloween: [226, 118, 34], rentree: [46, 139, 87], iris: [74, 122, 196] };
 let ACC: [number, number, number] = GOLD;
 const isIris = (d: BrochureData) => d.mode !== 'photo';
 const IRIS_COLORS: [number, number, number][] = [[211, 155, 74], [111, 163, 196], [143, 174, 98], [176, 127, 184], [224, 149, 107], [138, 166, 214]];

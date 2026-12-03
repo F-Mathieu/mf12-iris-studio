@@ -476,6 +476,23 @@ ALTER TABLE session_registrations ADD COLUMN brochure_photo_id TEXT;
   /* 35 — « Bon à savoir » de la brochure propre à une séance (une ligne par point ; NULL = texte par défaut). */ `
 ALTER TABLE sessions ADD COLUMN brochure_notes TEXT;
 `,
+  /* 36 — bons cadeaux (numérotation BC2026-0001, recette à la vente ; utilisés comme règlement d’une commande, hors livre des recettes) ;
+        rappel de rendez-vous la veille (date + moyen). */ `
+CREATE TABLE gift_cards (
+  id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('montant','prestation')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+  label TEXT, buyer_family_id TEXT REFERENCES families(id) ON DELETE SET NULL, buyer_name TEXT, buyer_email TEXT, buyer_phone TEXT,
+  beneficiary TEXT, message TEXT, sold_at TEXT NOT NULL, method TEXT NOT NULL, expires_at TEXT,
+  cancelled_at TEXT, refund_cents INTEGER NOT NULL DEFAULT 0, design TEXT, notes TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+ALTER TABLE payments ADD COLUMN gift_card_id TEXT REFERENCES gift_cards(id);
+CREATE INDEX idx_payments_gift ON payments(gift_card_id);
+ALTER TABLE session_registrations ADD COLUMN reminder_at TEXT;
+ALTER TABLE session_registrations ADD COLUMN reminder_via TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

@@ -15,6 +15,7 @@ export interface Receipt {
   client: string; session: string; invoice: string | null;
   /** Part of the amount that is resale of goods (only in « mixte » mode), the rest is services. */
   sales_cents: number; services_cents: number;
+  /** Gift card sale / refund (not linked to an order). */ gift?: boolean;
 }
 
 /** Livre des recettes: every payment received between two dates (inclusive), oldest first. */
@@ -24,7 +25,11 @@ export async function receipts(from: string, to: string): Promise<Receipt[]> {
     'SELECT * FROM archived_receipts WHERE substr(paid_at,1,10) BETWEEN ? AND ?', [from, to]))
     .map((r): Receipt => ({ id: r.id, date: r.paid_at.slice(0, 10), amount_cents: r.amount_cents, method: PAYMENT_METHODS[r.method] ?? r.method, order_id: null,
       order_number: `${r.order_number ?? '?'} (supprimée)`, client: r.client ?? '', session: r.session ?? '', invoice: r.invoice, sales_cents: r.sales_cents, services_cents: r.amount_cents - r.sales_cents }));
-  return [...live, ...archived].sort((a, b) => a.date.localeCompare(b.date));
+  // gift cards: cash received when the card is sold (its later use on an order is not a new receipt)
+  const { giftReceipts } = await import('./giftCards');
+  const gifts = (await giftReceipts(from, to)).map((g): Receipt => ({ id: g.id, date: g.date, amount_cents: g.amount_cents, method: g.method, order_id: null,
+    order_number: g.refund ? `Remboursement bon ${g.number}` : `Bon cadeau ${g.number}`, client: g.client, session: 'Bon cadeau', invoice: null, sales_cents: 0, services_cents: g.amount_cents, gift: true }));
+  return [...live, ...archived, ...gifts].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Statements keeping the payments of an order in the book before it is deleted. */
@@ -44,7 +49,7 @@ async function liveReceipts(where: string, params: string[]): Promise<Receipt[]>
        (SELECT COALESCE(sum(i.line_total_cents),0) FROM order_items i WHERE i.order_id=o.id AND i.unit_cost_cents > 0) goods,
        (SELECT number FROM invoices v WHERE v.order_id=o.id AND v.kind='facture' ORDER BY v.issued_at DESC LIMIT 1) invoice
      FROM payments p JOIN orders o ON o.id=p.order_id JOIN families f ON f.id=o.family_id JOIN sessions s ON s.id=o.session_id
-     WHERE ${where} ORDER BY p.paid_at, p.created_at`, params);
+     WHERE (${where}) AND p.gift_card_id IS NULL ORDER BY p.paid_at, p.created_at`, params);
   const m = microFromSettings(await getSettings());
   return rows.map((r) => {
     const sales = m.mode === 'mixte' && r.sub > 0 ? Math.round((r.amount_cents * Math.min(r.goods, r.sub)) / r.sub) : 0;

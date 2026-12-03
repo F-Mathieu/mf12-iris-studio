@@ -264,7 +264,9 @@ export async function duplicateOrder(id: string): Promise<string> {
 }
 
 /* ---------- detail & payments */
-export interface Payment { id: string; order_id: string; amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null }
+export interface Payment { id: string; order_id: string; amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null; gift_card_id?: string | null }
+/** « Bon cadeau » for a payment made with a gift card, otherwise the method. */
+export const paymentLabel = (p: { method: PaymentMethod; gift_card_id?: string | null }) => (p.gift_card_id ? 'Bon cadeau' : PAYMENT_METHODS[p.method] ?? p.method);
 export async function getOrderDetail(id: string) {
   const o = await one<OrderRow & { internal_notes: string | null; delivery_link: string | null; delivered_at: string | null; notes: string | null; desired_delivery: string | null; payment_note: string | null; registration_id: string | null; cancelled_at: string | null; cost_estimate_cents: number; supplier_cost_cents: number | null; supplier_cost_date: string | null; supplier_cost_note: string | null; family_phone: string | null; family_email: string | null; contact_first_name: string | null; session_date: string | null }>(
     `SELECT o.*, s.name session_name, s.date session_date, f.name family_name, f.phone family_phone, f.email family_email, f.contact_first_name,
@@ -289,7 +291,7 @@ export async function setOrderSupplierCost(orderId: string, d: { cents: number |
   ]);
 }
 
-export async function addPayment(orderId: string, p: { amount_cents: number; method: PaymentMethod; paid_at: string; note?: string | null }) {
+export async function addPayment(orderId: string, p: { amount_cents: number; method: PaymentMethod; paid_at: string; note?: string | null; gift_card_id?: string | null }) {
   if (!(p.amount_cents > 0)) throw new Error('Montant invalide.');
   const o = await one<{ total_cents: number; status: string; paid: number }>(
     'SELECT total_cents, status, COALESCE((SELECT sum(amount_cents) FROM payments WHERE order_id=o.id),0) paid FROM orders o WHERE id=?', [orderId]);
@@ -297,7 +299,7 @@ export async function addPayment(orderId: string, p: { amount_cents: number; met
   if (o.status === 'annulee') throw new Error('Commande annulée.');
   if (o.paid + p.amount_cents > o.total_cents) throw new Error(`Le montant dépasse le solde restant (${((o.total_cents - o.paid) / 100).toFixed(2).replace('.', ',')} €).`);
   const id = uid();
-  await batch([insertStmt('payments', { id, order_id: orderId, ...p, note: p.note ?? null, created_at: nowIso() }),
+  await batch([insertStmt('payments', { id, order_id: orderId, ...p, note: p.note ?? null, gift_card_id: p.gift_card_id ?? null, created_at: nowIso() }),
     auditStmt('payment', orderId, 'payment_add', p)]);
 }
 export async function deletePayment(id: string) {
