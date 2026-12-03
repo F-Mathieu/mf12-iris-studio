@@ -7,6 +7,7 @@ import { addDays } from '../lib/weddingTexts';
 import { fmtDate, fmtLongDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
+import { RemindersButton } from '../components/Reminders';
 
 /** Colours per kind (own events and items coming from the app). */
 export const KIND_STYLE: Record<string, { label: string; cls: string }> = {
@@ -54,7 +55,7 @@ export default function Agenda() {
   return (
     <>
       <PageHeader title="Agenda" subtitle="Prestations, séances, mariages, rendez-vous, livraisons (avec rappel), échéances de paiement, devis."
-        actions={<><Segmented value={view} onChange={setView} options={[{ id: 'mois', label: 'Mois' }, { id: 'liste', label: 'À venir' }]} />
+        actions={<><RemindersButton /><Segmented value={view} onChange={setView} options={[{ id: 'mois', label: 'Mois' }, { id: 'liste', label: 'À venir' }]} />
           <Button variant="gold" icon={<Plus className="size-4" />} onClick={() => setEdit({ date: day ?? today, kind: 'rdv' })}>Nouvel événement</Button></>} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {view === 'mois' && <>

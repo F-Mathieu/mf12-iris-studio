@@ -49,3 +49,15 @@ export function fillMail(template: string, vars: Record<string, string>): string
     .replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m))
     .replace(/\n{3,}/g, '\n\n').trim();
 }
+
+/** Rappel de rendez-vous (la veille) : e-mail et SMS. Variables : {bonjour} {prenom} {client} {seance} {date} {heure} {lieu} {signature}. */
+export const REMINDER_VARS = '{bonjour} {prenom} {client} {seance} {date} {heure} {lieu} {signature}';
+export const DEFAULT_REMINDER_MAIL = `{bonjour}
+
+Petit rappel : je vous attends {date} à {heure} pour votre séance « {seance} »{lieu}.
+
+En cas d’empêchement, merci de me prévenir dès que possible : cela permet de proposer le créneau à une autre famille.
+
+À très vite,
+{signature}`;
+export const DEFAULT_REMINDER_SMS = `Bonjour {prenom}, petit rappel : séance « {seance} » {date} à {heure}{lieu}. En cas d’empêchement, merci de me prévenir. À très vite ! MF/1.2`;

@@ -1782,3 +1782,33 @@ describe('bons cadeaux', () => {
     expect(tb).not.toContain('135,00');
   });
 });
+
+describe('rappels de rendez-vous', () => {
+  it('familles attendues un jour (RDV ou date de séance), textes, rappel noté', async () => {
+    const RM = await import('../services/reminders');
+    const x = await setupSale();
+    await run("UPDATE sessions SET date='2026-12-12', start_time='10:00', location='Studio' WHERE id=?", [x.sid]);
+    await run("UPDATE families SET contact_first_name='Léa', phone='06 00 00 00 01', email='lea@example.test' WHERE id=?", [x.reg.family_id]);
+    let rows = await RM.appointmentsOn('2026-12-12');
+    expect(rows.map((r) => r.reg_id)).toEqual([x.reg.id]);
+    expect(rows[0]).toMatchObject({ time: '10:00', location: 'Studio', reminder_at: null });
+    // own appointment on another day
+    await run("UPDATE session_registrations SET appt_date='2026-12-13', appt_time='14:30' WHERE id=?", [x.reg.id]);
+    expect(await RM.appointmentsOn('2026-12-12')).toEqual([]);
+    rows = await RM.appointmentsOn('2026-12-13');
+    expect(rows[0].time).toBe('14:30');
+    expect(RM.whenLabel('2026-12-13', '2026-12-12')).toMatch(/^demain \(dimanche 13 décembre\)$/);
+    const t = await RM.reminderTexts(rows[0], '2026-12-12');
+    expect(t.mail).toContain('Bonjour Léa,');
+    expect(t.mail).toContain('demain (dimanche 13 décembre) à 14h30');
+    expect(t.mail).toContain('(Studio)');
+    expect(t.sms).toMatch(/^Bonjour Léa, petit rappel/);
+    await run("INSERT INTO settings (key, value) VALUES ('appt_reminder_sms', 'Coucou {prenom} {heure}') ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    expect((await RM.reminderTexts(rows[0])).sms).toBe('Coucou Léa 14h30');
+    await RM.noteReminder(x.reg.id, 'sms', '2026-12-12');
+    expect((await RM.appointmentsOn('2026-12-13'))[0]).toMatchObject({ reminder_at: '2026-12-12', reminder_via: 'sms' });
+    // absent / cancelled: not listed
+    await run("UPDATE session_registrations SET appt_status='annule' WHERE id=?", [x.reg.id]);
+    expect(await RM.appointmentsOn('2026-12-13')).toEqual([]);
+  });
+});
