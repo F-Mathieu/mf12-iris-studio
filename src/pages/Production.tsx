@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpToLine, CheckSquare, Download, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
-import { TaskBadge } from '../components/badges';
+import { SupplierOrderBadge, TaskBadge } from '../components/badges';
 import { taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
 import { listSessions } from '../services/sessions';
 import { listSuppliers } from '../services/suppliers';
@@ -256,7 +256,7 @@ function PrintsView({ sessionId }: { sessionId?: string }) {
           { key: 's', header: 'Fournisseur', cell: (o) => <span className="font-medium">{o.supplier_name}</span> },
           { key: 'r', header: 'N° fournisseur', cell: (o) => <span className="font-mono text-[12.5px]">{o.reference ?? '—'}</span> },
           { key: 'l', header: 'Lignes', align: 'right', cell: (o) => o.lines },
-          { key: 'st', header: 'Statut', cell: (o) => <Badge tone={o.status === 'recue' ? 'green' : o.status === 'commandee' ? 'blue' : o.status === 'annulee' ? 'red' : 'amber'}>{SUPPLIER_ORDER_STATUS[o.status]}</Badge> },
+          { key: 'st', header: 'Statut', cell: (o) => <SupplierOrderBadge s={o.status} /> },
           { key: 'e', header: 'Coût estimé', align: 'right', cell: (o) => eur(o.estimated_cost_cents) },
           { key: 'a', header: 'Coût réel', align: 'right', cell: (o) => (o.actual_cost_cents != null ? eur(o.actual_cost_cents + o.shipping_cents) : '—') },
           { key: 'dt', header: 'Commandée / reçue', cell: (o) => <span className="text-[12.5px] text-mist-400">{fmtDate(o.ordered_at)} / {fmtDate(o.received_at)}</span> },

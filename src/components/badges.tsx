@@ -6,28 +6,39 @@ import { act } from '../lib/act';
 import { SESSION_STATUS, updateSession, type SessionStatus } from '../services/sessions';
 import { APPT_STATUS, updateRegistration, type ApptStatus } from '../services/registrations';
 import { ORDER_STATUS, PAYMENT_STATUS, type OrderStatus } from '../services/orders';
-import { TASK_STATUS, type TaskStatus } from '../services/production';
+import { SUPPLIER_ORDER_STATUS, TASK_STATUS, type TaskStatus } from '../services/production';
 import { paymentStatus } from '../lib/pricing';
 import { flagSettingsSnapshot, subscribeFlagSettings } from '../services/flags';
+import { customApptOf, type FlagSettings, type StatusGroup } from '../lib/flags';
 
 /** Settings → Clients : couleurs des statuts, seuils d’absence (rafraîchi à l’enregistrement). */
 export const useFlagSettings = () => useSyncExternalStore(subscribeFlagSettings, flagSettingsSnapshot);
 
-const ST: Record<SessionStatus, Tone> = { preparation: 'blue', active: 'gold', terminee: 'green', archivee: 'neutral' };
-export const SessionBadge = ({ s }: { s: SessionStatus }) => <Badge tone={ST[s]}>{SESSION_STATUS[s]}</Badge>;
+/** Colours chosen in Settings for one family of statuses ({key: hex}). */
+const useColors = (g: StatusGroup) => { const o = useFlagSettings().status[g] ?? {}; return Object.fromEntries(Object.entries(o).filter(([, v]) => v.color).map(([k, v]) => [k, v.color!])); };
 
-const AT: Record<ApptStatus, Tone> = { a_venir: 'neutral', present: 'blue', en_cours: 'gold', termine: 'green', absent: 'red', annule: 'red' };
-export const ApptBadge = ({ s }: { s: ApptStatus }) => { const c = useFlagSettings().statusColors; return <Badge tone={AT[s]} color={c[s]}>{APPT_STATUS[s]}</Badge>; };
+export const ST: Record<SessionStatus, Tone> = { preparation: 'blue', active: 'gold', terminee: 'green', archivee: 'neutral' };
+export const SessionBadge = ({ s }: { s: SessionStatus }) => <Badge tone={ST[s]} color={useColors('session')[s]}>{SESSION_STATUS[s]}</Badge>;
 
-const OT: Record<OrderStatus, Tone> = { brouillon: 'amber', validee: 'green', annulee: 'red' };
-export const OrderBadge = ({ s }: { s: OrderStatus }) => <Badge tone={OT[s]}>{ORDER_STATUS[s]}</Badge>;
+export const AT: Record<ApptStatus, Tone> = { a_venir: 'neutral', present: 'blue', en_cours: 'gold', termine: 'green', absent: 'red', annule: 'red' };
+/** Appointment status (custom one when chosen and still matching its base status). */
+export const ApptBadge = ({ s, custom }: { s: ApptStatus; custom?: string | null }) => {
+  const f = useFlagSettings(); const c = customApptOf(f, s, custom); const colors = useColors('appt');
+  return c ? <Badge color={c.color}>{c.name}</Badge> : <Badge tone={AT[s]} color={colors[s]}>{APPT_STATUS[s]}</Badge>;
+};
 
+export const OT: Record<OrderStatus, Tone> = { brouillon: 'amber', validee: 'green', annulee: 'red' };
+export const OrderBadge = ({ s }: { s: OrderStatus }) => <Badge tone={OT[s]} color={useColors('order')[s]}>{ORDER_STATUS[s]}</Badge>;
+
+export const PT: Record<keyof typeof PAYMENT_STATUS, Tone> = { paye: 'green', partiel: 'amber', a_payer: 'red' };
 export function PayBadge({ total, paid }: { total: number; paid: number }) {
   const s = paymentStatus(total, paid);
-  return <Badge tone={s === 'paye' ? 'green' : s === 'partiel' ? 'amber' : 'red'}>{PAYMENT_STATUS[s]}</Badge>;
+  return <Badge tone={PT[s]} color={useColors('payment')[s]}>{PAYMENT_STATUS[s]}</Badge>;
 }
-const TT: Record<TaskStatus, Tone> = { a_realiser: 'neutral', en_cours: 'gold', montage_termine: 'blue', attente_validation: 'red', fichier_pret: 'violet', impression_a_commander: 'amber', commande_fournisseur: 'blue', recu: 'green', livre: 'green' };
-export const TaskBadge = ({ s }: { s: TaskStatus }) => <Badge tone={TT[s]}>{TASK_STATUS[s]}</Badge>;
+export const TT: Record<TaskStatus, Tone> = { a_realiser: 'neutral', en_cours: 'gold', montage_termine: 'blue', attente_validation: 'red', fichier_pret: 'violet', impression_a_commander: 'amber', commande_fournisseur: 'blue', recu: 'green', livre: 'green' };
+export const TaskBadge = ({ s }: { s: TaskStatus }) => <Badge tone={TT[s]} color={useColors('task')[s]}>{TASK_STATUS[s]}</Badge>;
+export const SOT: Record<keyof typeof SUPPLIER_ORDER_STATUS, Tone> = { brouillon: 'amber', commandee: 'blue', recue: 'green', annulee: 'red' };
+export const SupplierOrderBadge = ({ s }: { s: keyof typeof SUPPLIER_ORDER_STATUS }) => <Badge tone={SOT[s]} color={useColors('supplier')[s]}>{SUPPLIER_ORDER_STATUS[s]}</Badge>;
 
 /**
  * Clickable status badge: a click opens the list of statuses and changes it on the spot (any page).
@@ -68,9 +79,26 @@ export function StatusPicker<S extends string>({ value, labels, tones, colors, o
 }
 
 /** Appointment status of a registration, editable in place. */
-export const ApptStatusPicker = ({ id, s, onChanged }: { id: string; s: ApptStatus; onChanged?: () => void }) =>
-  <StatusPicker value={s} labels={APPT_STATUS} tones={AT} colors={useFlagSettings().statusColors} onChange={(v) => act(() => updateRegistration(id, { appt_status: v }).then(() => onChanged?.()), `Statut : ${APPT_STATUS[v]}`)} />;
+export function ApptStatusPicker({ id, s, custom, onChanged }: { id: string; s: ApptStatus; custom?: string | null; onChanged?: () => void }) {
+  const f = useFlagSettings(); const colors = useColors('appt');
+  const cur = customApptOf(f, s, custom);
+  const labels: Record<string, string> = { ...APPT_STATUS }, tones: Record<string, Tone> = { ...AT }, cols: Record<string, string> = { ...colors };
+  for (const c of f.customAppt) { labels[`c:${c.id}`] = c.name; tones[`c:${c.id}`] = 'neutral'; cols[`c:${c.id}`] = c.color; }
+  return <StatusPicker value={cur ? `c:${cur.id}` : s} labels={labels} tones={tones} colors={cols} onChange={(v) => {
+    const c = v.startsWith('c:') ? f.customAppt.find((x) => `c:${x.id}` === v) : null;
+    return act(() => updateRegistration(id, c ? { appt_status: c.base, appt_custom: c.id } : { appt_status: v as ApptStatus, appt_custom: null }).then(() => onChanged?.()), `Statut : ${labels[v]}`);
+  }} />;
+}
+/** Options of an appointment-status <select>: built-in statuses then custom ones (value « c:id »). */
+export function apptOptions(f: FlagSettings) {
+  return [...(Object.keys(APPT_STATUS) as ApptStatus[]).map((k) => ({ value: k, label: APPT_STATUS[k] })), ...f.customAppt.map((c) => ({ value: `c:${c.id}`, label: `${c.name} (comme « ${APPT_STATUS[c.base]} »)` }))];
+}
+/** « c:id » or a built-in status → fields of the registration. */
+export const apptFromOption = (f: FlagSettings, v: string): { appt_status: ApptStatus; appt_custom: string | null } => {
+  const c = v.startsWith('c:') ? f.customAppt.find((x) => `c:${x.id}` === v) : null;
+  return c ? { appt_status: c.base, appt_custom: c.id } : { appt_status: v as ApptStatus, appt_custom: null };
+};
 
 /** Status of a session, editable in place. */
 export const SessionStatusPicker = ({ id, s, onChanged }: { id: string; s: SessionStatus; onChanged?: () => void }) =>
-  <StatusPicker value={s} labels={SESSION_STATUS} tones={ST} onChange={(v) => act(() => updateSession(id, { status: v }).then(() => onChanged?.()), `Séance : ${SESSION_STATUS[v]}`)} />;
+  <StatusPicker value={s} labels={SESSION_STATUS} tones={ST} colors={useColors('session')} onChange={(v) => act(() => updateSession(id, { status: v }).then(() => onChanged?.()), `Séance : ${SESSION_STATUS[v]}`)} />;

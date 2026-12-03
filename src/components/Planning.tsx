@@ -105,7 +105,7 @@ export function Planning({ session, regs, reload }: { session: Session; regs: Re
             return (
               <Card key={t} className={cx('p-3', n.length > session.slot_capacity && 'border-amber-500/40')}>
                 <div className="flex items-center justify-between"><span className="font-semibold tabular">{t}</span><Badge tone={n.length > session.slot_capacity ? 'amber' : full ? 'gold' : 'neutral'}>{n.length}/{session.slot_capacity}</Badge></div>
-                <div className="mt-2 space-y-1">{n.map((r) => <div key={r.id} className="flex items-center justify-between text-[12.5px]"><span className="flex min-w-0 items-center gap-1"><button className="truncate hover:text-gold-300" onClick={() => sell(r)}>{r.family_name}</button><FamilyFlags flag={flags.data?.get(r.family_id)} compact /></span><ApptStatusPicker id={r.id} s={r.appt_status} onChanged={reload} /></div>)}</div>
+                <div className="mt-2 space-y-1">{n.map((r) => <div key={r.id} className="flex items-center justify-between text-[12.5px]"><span className="flex min-w-0 items-center gap-1"><button className="truncate hover:text-gold-300" onClick={() => sell(r)}>{r.family_name}</button><FamilyFlags flag={flags.data?.get(r.family_id)} compact /></span><ApptStatusPicker id={r.id} s={r.appt_status} custom={r.appt_custom} onChanged={reload} /></div>)}</div>
               </Card>
             );
           })}

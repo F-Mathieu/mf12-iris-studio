@@ -3,7 +3,11 @@
  * An absence = a registration with the status « Absent » (« Annulé » = cancelled with notice, not counted).
  */
 import { auditStmt, batch, getSetting, insertStmt, nowIso, one, sel, setSetting, uid, updateStmt } from './base';
-import { DEFAULT_FLAGS, isHex, noShowLevel, parseFlagSettings, periodStart, type FlagSettings, type NoShowLevel } from '../lib/flags';
+import { DEFAULT_FLAGS, isHex, noShowLevel, parseFlagSettings, periodStart, type FlagSettings, type NoShowLevel, type StatusGroup } from '../lib/flags';
+import { APPT_STATUS } from './registrations';
+import { SESSION_STATUS } from './sessions';
+import { ORDER_STATUS, PAYMENT_STATUS } from './orders';
+import { SUPPLIER_ORDER_STATUS, TASK_STATUS } from './production';
 import { todayIso } from '../lib/ids';
 
 export interface Tag { id: string; name: string; color: string; sort: number; families?: number }
@@ -15,17 +19,40 @@ let cache: FlagSettings = DEFAULT_FLAGS;
 const subs = new Set<() => void>();
 export const flagSettingsSnapshot = () => cache;
 export const subscribeFlagSettings = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+/** The status name tables used everywhere (lists, PDFs, CSV…), and their built-in names. */
+export const STATUS_TABLES: Record<StatusGroup, Record<string, string>> = {
+  appt: APPT_STATUS, session: SESSION_STATUS, order: ORDER_STATUS, payment: PAYMENT_STATUS as Record<string, string>, task: TASK_STATUS, supplier: SUPPLIER_ORDER_STATUS as Record<string, string>,
+};
+export const STATUS_DEFAULT_LABELS = Object.fromEntries(Object.entries(STATUS_TABLES).map(([g, t]) => [g, { ...t }])) as Record<StatusGroup, Record<string, string>>;
+/** Renames the statuses in place (built-in name when the override is removed). */
+function applyStatusLabels(s: FlagSettings) {
+  for (const [g, table] of Object.entries(STATUS_TABLES) as [StatusGroup, Record<string, string>][])
+    for (const k of Object.keys(table)) table[k] = s.status[g]?.[k]?.label || STATUS_DEFAULT_LABELS[g][k];
+}
 export async function loadFlagSettings(): Promise<FlagSettings> {
   cache = parseFlagSettings(await getSetting('flag_settings'));
+  applyStatusLabels(cache);
   subs.forEach((f) => f());
   return cache;
 }
 export async function saveFlagSettings(s: FlagSettings) {
   if (s.levels.some((l) => !Number.isInteger(l.min) || l.min < 1)) throw new Error('Chaque seuil doit être un nombre d’absences (1 ou plus).');
   if (new Set(s.levels.map((l) => l.min)).size !== s.levels.length) throw new Error('Deux seuils ont le même nombre d’absences.');
-  if ([...s.levels.map((l) => l.color), ...Object.values(s.statusColors)].some((c) => !isHex(c))) throw new Error('Couleur invalide.');
+  const colors = [...s.levels.map((l) => l.color), ...s.customAppt.map((c) => c.color), ...Object.values(s.status).flatMap((g) => Object.values(g ?? {}).map((o) => o.color).filter(Boolean))];
+  if (colors.some((c) => !isHex(c))) throw new Error('Couleur invalide.');
   if (!Number.isInteger(s.periodMonths) || s.periodMonths < 0) throw new Error('Période invalide.');
-  await setSetting('flag_settings', JSON.stringify(s));
+  if (s.customAppt.some((c) => !c.name.trim())) throw new Error('Chaque statut personnalisé doit avoir un nom.');
+  if (s.customAppt.some((c) => !(c.base in APPT_STATUS))) throw new Error('Statut de base invalide.');
+  const names = [...Object.values(STATUS_DEFAULT_LABELS.appt), ...s.customAppt.map((c) => c.name.trim())].map((x) => x.toLowerCase());
+  if (new Set(s.customAppt.map((c) => c.name.trim().toLowerCase())).size !== s.customAppt.length || s.customAppt.some((c) => names.filter((n) => n === c.name.trim().toLowerCase()).length > 1))
+    throw new Error('Deux statuts de rendez-vous portent le même nom.');
+  const clean = parseFlagSettings(JSON.stringify(s));
+  // registrations whose custom status was removed fall back to its base status
+  const keep = clean.customAppt.map((c) => c.id);
+  await batch([
+    { sql: `UPDATE session_registrations SET appt_custom=NULL WHERE appt_custom IS NOT NULL ${keep.length ? `AND appt_custom NOT IN (${keep.map(() => '?').join(',')})` : ''}`, params: keep },
+  ]);
+  await setSetting('flag_settings', JSON.stringify(clean));
   return loadFlagSettings();
 }
 

@@ -32,8 +32,8 @@ export async function getFamily(id: string) {
   const refs = await sel<FileRef>(
     'SELECT fr.* FROM file_references fr JOIN participants p ON p.id=fr.participant_id WHERE p.family_id=? ORDER BY fr.reference', [id]);
   participants.forEach((p) => (p.refs = refs.filter((r) => r.participant_id === p.id)));
-  const sessions = await sel<{ id: string; name: string; date: string; reg_id: string; appt_status: string; external_ref: string | null }>(
-    `SELECT s.id, s.name, s.date, r.id reg_id, r.appt_status, r.external_ref FROM session_registrations r JOIN sessions s ON s.id=r.session_id
+  const sessions = await sel<{ id: string; name: string; date: string; reg_id: string; appt_status: string; appt_custom: string | null; external_ref: string | null }>(
+    `SELECT s.id, s.name, s.date, r.id reg_id, r.appt_status, r.appt_custom, r.external_ref FROM session_registrations r JOIN sessions s ON s.id=r.session_id
      WHERE r.family_id=? ORDER BY s.date DESC`, [id]);
   const orders = await sel<{ id: string; number: string; status: string; total_cents: number; session_name: string; created_at: string; paid_cents: number }>(
     `SELECT o.id, o.number, o.status, o.total_cents, o.created_at, s.name session_name,

@@ -1552,13 +1552,13 @@ describe('clients : libellés et absences sans prévenir', () => {
     expect(periodStart(0, '2026-12-03')).toBeNull();
     expect(periodStart(24, '2026-12-03')).toBe('2024-12-03');
     expect(periodStart(1, '2026-03-31')).toBe('2026-02-28');
-    expect(parseFlagSettings('{"levels":[{"min":0,"color":"#fff"}],"statusColors":{"present":"#123456","x":"#000000"}}')).toMatchObject({ levels: [], statusColors: { present: '#123456' } });
+    expect(parseFlagSettings('{"levels":[{"min":0,"color":"#fff"}],"statusColors":{"present":"#123456","x":"#000000"}}')).toMatchObject({ levels: [], status: { appt: { present: { color: '#123456' } } }, customAppt: [] });
 
     const F = await import('../services/flags');
     const { addRegistration, updateRegistration } = await import('../services/registrations');
     const { mergeFamilies } = await import('../services/families');
-    await F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444', label: 'Attention' }], statusColors: { annule: '#888888' } });
-    await expect(F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 1, color: '#ef4444' }], statusColors: {} })).rejects.toThrow();
+    await F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444', label: 'Attention' }], status: { appt: { annule: { color: '#888888' } } }, customAppt: [] });
+    await expect(F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 1, color: '#ef4444' }], status: {}, customAppt: [] })).rejects.toThrow();
     const s1 = await createSession({ name: 'Halloween', date: '2024-10-30' });
     const s2 = await createSession({ name: 'Noël', date: '2026-11-28' });
     const s3 = await createSession({ name: 'Printemps', date: '2027-04-10' });
@@ -1573,7 +1573,7 @@ describe('clients : libellés et absences sans prévenir', () => {
     expect(fl.absences.map((x) => x.session)).toEqual(['Noël', 'Halloween']);
     expect(fl.level).toMatchObject({ color: '#ef4444', label: 'Attention' });
     // over the last 12 months only the Noël absence counts
-    await F.saveFlagSettings({ periodMonths: 12, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444' }], statusColors: {} });
+    await F.saveFlagSettings({ periodMonths: 12, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444' }], status: {}, customAppt: [] });
     expect((await F.familyFlags([fam], '2026-12-03')).get(fam)?.absences).toHaveLength(1);
     expect(await F.registrationWarning(fam)).toMatch(/1 fois — Noël/);
     // labels
@@ -1597,6 +1597,36 @@ describe('clients : libellés et absences sans prévenir', () => {
     expect(body).toContain('Bonjour Léa,');
     expect(body).toContain('le 28/11/2026 à 14h30 pour la séance « Noël »');
     expect(noshowMailSubject('Noël')).toBe('Votre rendez-vous – Noël – MF/1.2');
-    await F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444' }], statusColors: {} });
+    await F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444' }], status: {}, customAppt: [] });
+  });
+
+  it('statuses renamed everywhere, custom appointment statuses behave like their base status', async () => {
+    const F = await import('../services/flags');
+    const { APPT_STATUS, addRegistration, updateRegistration, listRegistrations } = await import('../services/registrations');
+    const { TASK_STATUS } = await import('../services/production');
+    const { customApptOf } = await import('../lib/flags');
+    const base = { periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }] };
+    await F.saveFlagSettings({ ...base, status: { appt: { present: { label: 'Arrivé', color: '#00ff00' } }, task: { livre: { label: 'Remis au client' } } },
+      customAppt: [{ id: 'rep', name: 'Reporté', color: '#3b82f6', base: 'annule' }, { id: 'ret', name: 'Pas venu (excusé)', color: '#999999', base: 'absent' }] });
+    expect(APPT_STATUS.present).toBe('Arrivé');
+    expect(TASK_STATUS.livre).toBe('Remis au client');
+    await expect(F.saveFlagSettings({ ...base, status: {}, customAppt: [{ id: 'x', name: 'Absent', color: '#999999', base: 'absent' }] })).rejects.toThrow(/même nom/);
+    await expect(F.saveFlagSettings({ ...base, status: {}, customAppt: [{ id: 'x', name: ' ', color: '#999999', base: 'absent' }] })).rejects.toThrow();
+    const sid = await createSession({ name: 'Séance', date: '2026-11-01' });
+    const r = await addRegistration(sid, { input: { name: 'Leroy' } });
+    await updateRegistration(r.id, { appt_status: 'annule', appt_custom: 'rep' });
+    const row = (await listRegistrations(sid))[0];
+    expect(customApptOf(F.flagSettingsSnapshot(), row.appt_status, row.appt_custom)?.name).toBe('Reporté');
+    expect((await F.familyFlags([r.familyId])).get(r.familyId)).toBeUndefined(); // « Reporté » = annulé : pas une absence
+    // custom status based on « Absent » counts as an absence
+    await updateRegistration(r.id, { appt_status: 'absent', appt_custom: 'ret' });
+    expect((await F.familyFlags([r.familyId])).get(r.familyId)?.absences).toHaveLength(1);
+    // base status changed elsewhere (e.g. order validated → Terminé): the custom name is no longer shown
+    expect(customApptOf(F.flagSettingsSnapshot(), 'termine', 'ret')).toBeNull();
+    // removing the custom status and the renames: registrations fall back to their base status, built-in names come back
+    await F.saveFlagSettings({ ...base, status: {}, customAppt: [] });
+    expect((await listRegistrations(sid))[0].appt_custom).toBeNull();
+    expect([APPT_STATUS.present, TASK_STATUS.livre]).toEqual(['Présent', 'Livré']);
+    await F.saveFlagSettings({ periodMonths: 0, levels: [{ min: 1, color: '#f59e0b' }, { min: 2, color: '#ef4444' }], status: {}, customAppt: [] });
   });
 });

@@ -2,11 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Flag, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Select, Textarea, useAsync, useConfirm } from './ui';
+import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Select, Tabs, Textarea, useAsync, useConfirm, type Tone } from './ui';
+import { AT, OT, PT, SOT, ST, TT } from './badges';
+import { uid } from '../lib/ids';
 import { APPT_STATUS, type ApptStatus } from '../services/registrations';
-import { deleteTag, listTags, loadFlagSettings, saveFlagSettings, saveTag } from '../services/flags';
+import { STATUS_DEFAULT_LABELS, deleteTag, listTags, loadFlagSettings, saveFlagSettings, saveTag } from '../services/flags';
 import { getSetting, setSetting } from '../services/base';
-import { STATUS_DEFAULT_COLORS, TAG_COLORS, levelLabel, sortLevels, type FlagSettings } from '../lib/flags';
+import { TAG_COLORS, TONE_HEX, levelLabel, sortLevels, type CustomAppt, type FlagSettings, type StatusGroup, type StatusOverride } from '../lib/flags';
 import { DEFAULT_NOSHOW_MAIL, NOSHOW_PLACEHOLDERS } from '../lib/invoiceMail';
 import { act } from '../lib/act';
 
@@ -34,7 +36,7 @@ export function ClientFlagsSettings() {
   return (
     <div ref={ref} className="col-span-2 scroll-mt-4">
       <Card>
-        <CardHeader title="Clients — libellés, absences et couleurs" subtitle="Les libellés et le drapeau « absent sans prévenir » apparaissent dans les inscrits, le planning, la fiche client et l’import CSV. Jamais en mode présentation."
+        <CardHeader title="Clients — libellés et absences" subtitle="Les libellés et le drapeau « absent sans prévenir » apparaissent dans les inscrits, le planning, la fiche client et l’import CSV. Jamais en mode présentation."
           actions={dirty && <Button variant="gold" onClick={save}>Enregistrer</Button>} />
         <div className="grid grid-cols-2 gap-6 px-5 pb-5 text-[13px]">
           <div className="space-y-3">
@@ -56,16 +58,6 @@ export function ClientFlagsSettings() {
             </div>
             <div className="flex flex-wrap gap-1">{TAG_COLORS.map((c) => <button key={c} type="button" title="Couleur rapide" onClick={() => setNewTag({ ...newTag, color: c })} className="size-5 rounded-full ring-offset-2 ring-offset-ink-900 hover:ring-2 hover:ring-mist-400" style={{ background: c }} />)}</div>
 
-            <div className="pt-3 font-semibold">Couleurs des statuts de rendez-vous</div>
-            <div className="grid grid-cols-2 gap-2">
-              {(Object.keys(APPT_STATUS) as ApptStatus[]).map((k) => (
-                <div key={k} className="flex items-center gap-2">
-                  <ColorInput value={s.statusColors[k] ?? STATUS_DEFAULT_COLORS[k]} onChange={(c) => setS({ ...s, statusColors: { ...s.statusColors, [k]: c } })} />
-                  <Badge color={s.statusColors[k] ?? STATUS_DEFAULT_COLORS[k]}>{APPT_STATUS[k]}</Badge>
-                  {s.statusColors[k] && <IconButton title="Couleur d’origine" onClick={() => { const { [k]: _x, ...rest } = s.statusColors; setS({ ...s, statusColors: rest }); }}><RotateCcw className="size-3.5" /></IconButton>}
-                </div>
-              ))}
-            </div>
           </div>
 
           <div className="space-y-3">
@@ -95,6 +87,64 @@ export function ClientFlagsSettings() {
           </div>
         </div>
       </Card>
+      <Card className="mt-5">
+        <CardHeader title="Statuts — noms et couleurs" subtitle="Renommez et recolorez les statuts partout dans l’application (listes, planning, fiches, PDF, CSV). Le fonctionnement ne change pas : seul l’affichage change."
+          actions={dirty && <Button variant="gold" onClick={save}>Enregistrer</Button>} />
+        <StatusEditor s={s} setS={setS} />
+      </Card>
+    </div>
+  );
+}
+
+const GROUP_LABEL: Record<StatusGroup, string> = { appt: 'Rendez-vous', session: 'Séances', order: 'Commandes', payment: 'Paiements', task: 'Postproduction', supplier: 'Commandes fournisseur' };
+const GROUP_TONES: Record<StatusGroup, Record<string, Tone>> = { appt: AT, session: ST, order: OT, payment: PT, task: TT, supplier: SOT };
+
+function StatusEditor({ s, setS }: { s: FlagSettings; setS: (s: FlagSettings) => void }) {
+  const [g, setG] = useState<StatusGroup>('appt');
+  const ov = s.status[g] ?? {};
+  const set = (k: string, p: StatusOverride | null) => {
+    const cur = { ...ov };
+    const next = p ? { ...cur[k], ...p } : {};
+    if (!next.label?.trim()) delete next.label;
+    if (!next.color) delete next.color;
+    if (Object.keys(next).length) cur[k] = next; else delete cur[k];
+    setS({ ...s, status: { ...s.status, [g]: cur } });
+  };
+  const setCustom = (i: number, p: Partial<CustomAppt>) => setS({ ...s, customAppt: s.customAppt.map((c, j) => (j === i ? { ...c, ...p } : c)) });
+  return (
+    <div className="px-5 pb-5 text-[13px]">
+      <Tabs className="mb-4" value={g} onChange={setG} tabs={(Object.keys(GROUP_LABEL) as StatusGroup[]).map((id) => ({ id, label: GROUP_LABEL[id], count: Object.keys(s.status[id] ?? {}).length + (id === 'appt' ? s.customAppt.length : 0) || undefined }))} />
+      <div className="grid grid-cols-2 gap-x-8 gap-y-2">
+        {Object.keys(STATUS_DEFAULT_LABELS[g]).map((k) => {
+          const color = ov[k]?.color ?? TONE_HEX[GROUP_TONES[g][k]] ?? '#cbd5e1';
+          return (
+            <div key={k} className="flex items-center gap-2">
+              <ColorInput value={color} onChange={(c) => set(k, { color: c })} />
+              <Input className="flex-1" value={ov[k]?.label ?? ''} placeholder={STATUS_DEFAULT_LABELS[g][k]} onChange={(e) => set(k, { label: e.target.value })} />
+              <Badge color={ov[k]?.color} tone={GROUP_TONES[g][k]} className="shrink-0">{ov[k]?.label?.trim() || STATUS_DEFAULT_LABELS[g][k]}</Badge>
+              <IconButton title="Nom et couleur d’origine" disabled={!ov[k]} onClick={() => set(k, null)}><RotateCcw className="size-3.5" /></IconButton>
+            </div>
+          );
+        })}
+      </div>
+      {g === 'appt' && (
+        <div className="mt-5 space-y-2">
+          <div className="font-semibold">Mes statuts de rendez-vous</div>
+          <div className="text-[12px] text-mist-400">Chaque statut ajouté « fonctionne comme » un statut existant : par ex. « Reporté » comme « Annulé » (pas compté comme absence), « En retard » comme « À venir ». S’il est supprimé, les inscriptions reprennent ce statut.</div>
+          {s.customAppt.map((c, i) => (
+            <div key={c.id} className="flex items-center gap-2">
+              <ColorInput value={c.color} onChange={(x) => setCustom(i, { color: x })} />
+              <Input className="w-56" value={c.name} placeholder="Nom du statut" onChange={(e) => setCustom(i, { name: e.target.value })} />
+              <span className="text-mist-400">fonctionne comme</span>
+              <Select className="w-44" value={c.base} onChange={(e) => setCustom(i, { base: e.target.value as ApptStatus })}>
+                {(Object.keys(APPT_STATUS) as ApptStatus[]).map((k) => <option key={k} value={k}>{APPT_STATUS[k]}</option>)}</Select>
+              <Badge color={c.color} className="shrink-0">{c.name || '…'}</Badge>
+              <IconButton title="Supprimer ce statut" onClick={() => setS({ ...s, customAppt: s.customAppt.filter((_, j) => j !== i) })}><Trash2 className="size-4" /></IconButton>
+            </div>
+          ))}
+          <Button size="sm" variant="subtle" icon={<Plus className="size-3.5" />} onClick={() => setS({ ...s, customAppt: [...s.customAppt, { id: uid(), name: '', color: TAG_COLORS[(s.customAppt.length + 5) % TAG_COLORS.length], base: 'a_venir' }] })}>Ajouter un statut</Button>
+        </div>
+      )}
     </div>
   );
 }

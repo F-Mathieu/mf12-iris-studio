@@ -156,7 +156,7 @@ function SwitchFamilyDialog({ sessionId, currentId, onClose, onPick }: { session
                 <span className="block text-[15px] font-medium">{r.family_name}{r.id === currentId && <span className="ml-2 text-[12px] text-gold-300">(en cours)</span>}</span>
                 <span className="block truncate text-[12px] text-mist-400">{r.participant_names || '—'}</span>
               </span>
-              <ApptBadge s={r.appt_status} />
+              <ApptBadge s={r.appt_status} custom={r.appt_custom} />
               {r.order_status ? <OrderBadge s={r.order_status as 'validee'} /> : <span className="w-[70px]" />}
             </button>
           ))}

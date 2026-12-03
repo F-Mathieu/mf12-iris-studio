@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { BookOpen, Download, MailWarning, Send, Pencil, ShoppingBag, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge, Button, Card, DataTable, Empty, Field, IconButton, Input, Modal, SearchInput, Select, Textarea, cx, useConfirm, useDebounced, useAsync } from './ui';
-import { ApptStatusPicker, OrderBadge, PayBadge } from './badges';
+import { ApptStatusPicker, OrderBadge, PayBadge, apptFromOption, apptOptions, useFlagSettings } from './badges';
+import { customApptOf } from '../lib/flags';
 import { FamilyForm } from './FamilyForm';
 import { ImportDialog } from './ImportDialog';
-import { addRegistration, APPT_STATUS, deleteRegistration, setRegistrationQuote, updateRegistration, type ApptStatus, type RegistrationRow } from '../services/registrations';
+import { addRegistration, deleteRegistration, setRegistrationQuote, updateRegistration, type RegistrationRow } from '../services/registrations';
 import { saveFamily, searchFamilies } from '../services/families';
 import { registrationTemplate } from '../lib/csv';
 import { saveFile } from '../lib/files';
@@ -55,7 +56,7 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
             { key: 'ref', header: 'Réf.', sort: (r) => r.external_ref ?? '', cell: (r) => <span className="font-mono text-[12px] text-mist-300">{r.external_ref ?? ''}</span> },
             { key: 'family', header: 'Famille', sort: (r) => r.family_name, cell: (r) => <div><button className="font-medium hover:text-gold-300" onClick={() => setEditFamily(r.family_id)}>{r.family_name}</button><FamilyFlags className="ml-1.5" flag={flags.data?.get(r.family_id)} compact /><div className="text-[12px] text-mist-400">{[r.contact_first_name, r.phone].filter(Boolean).join(' · ')}</div></div> },
             { key: 'parts', header: 'Participants', cell: (r) => <div className="max-w-[220px] truncate text-mist-300" title={r.participant_names ?? ''}><span className="mr-1.5 tabular text-mist-100">{r.nb_participants || r.participants_count || 0}</span>{r.participant_names}</div> },
-            { key: 'status', header: 'Statut', cell: (r) => <ApptStatusPicker id={r.id} s={r.appt_status} onChanged={reload} /> },
+            { key: 'status', header: 'Statut', cell: (r) => <ApptStatusPicker id={r.id} s={r.appt_status} custom={r.appt_custom} onChanged={reload} /> },
             { key: 'order', header: 'Commande', cell: (r) => r.order_status ? <div className="flex items-center gap-1.5"><OrderBadge s={r.order_status as 'validee'} />{r.order_status === 'validee' && <PayBadge total={r.order_total ?? 0} paid={r.paid_cents ?? 0} />}</div> : <span className="text-mist-400">—</span> },
             { key: 'quote', header: 'Suivi', sort: (r) => (r.done_at ? 4 : r.quote_signed_at ? 3 : r.quote_sent_at ? 2 : r.awaiting_reply_at ? 1 : 0), cell: (r) => (
               <div className="flex flex-col gap-1 text-[12px]">
@@ -164,6 +165,7 @@ function ExistingFamilyDialog({ open, onClose, onPick }: { open: boolean; onClos
 export function AppointmentDialog({ reg, onClose, onSaved }: { reg: RegistrationRow | null; onClose: () => void; onSaved: () => void }) {
   const [d, setD] = useState<Partial<RegistrationRow>>({});
   const [familyOpen, setFamilyOpen] = useState(false);
+  const fs = useFlagSettings();
   const r = reg ? { ...reg, ...d } : null;
   const close = () => { setD({}); onClose(); };
   return (
@@ -172,7 +174,7 @@ export function AppointmentDialog({ reg, onClose, onSaved }: { reg: Registration
         footer={<><Button variant="ghost" className="mr-auto" onClick={() => setFamilyOpen(true)}>Participants et références photo…</Button><Button variant="ghost" onClick={close}>Annuler</Button><Button variant="gold" disabled={!r?.family_name?.trim()} onClick={() => act(async () => {
           if (['family_name', 'contact_first_name', 'phone', 'email'].some((k) => k in d))
             await saveFamily(reg!.family_id, { name: r!.family_name, contact_first_name: r!.contact_first_name, phone: r!.phone, email: r!.email });
-          await updateRegistration(reg!.id, { appt_date: r!.appt_date || null, appt_time: r!.appt_time || null, appt_status: r!.appt_status, external_ref: r!.external_ref || null, notes: r!.notes || null, participants_count: r!.participants_count ?? null });
+          await updateRegistration(reg!.id, { appt_date: r!.appt_date || null, appt_time: r!.appt_time || null, appt_status: r!.appt_status, appt_custom: customApptOf(fs, r!.appt_status, r!.appt_custom)?.id ?? null, external_ref: r!.external_ref || null, notes: r!.notes || null, participants_count: r!.participants_count ?? null });
           setD({}); onSaved();
         }, 'Inscription mise à jour')}>Enregistrer</Button></>}>
         {r && (
@@ -185,7 +187,7 @@ export function AppointmentDialog({ reg, onClose, onSaved }: { reg: Registration
             <div className="col-span-2 mt-2 text-[12px] font-semibold tracking-wider text-mist-400 uppercase">Rendez-vous</div>
             <Field label="Date"><Input type="date" value={r.appt_date ?? ''} onChange={(e) => setD({ ...d, appt_date: e.target.value })} /></Field>
             <Field label="Heure"><Input type="time" value={r.appt_time ?? ''} onChange={(e) => setD({ ...d, appt_time: e.target.value })} /></Field>
-            <Field label="Statut"><Select value={r.appt_status} onChange={(e) => setD({ ...d, appt_status: e.target.value as ApptStatus })}>{Object.entries(APPT_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+            <Field label="Statut"><Select value={customApptOf(fs, r.appt_status, r.appt_custom) ? `c:${r.appt_custom}` : r.appt_status} onChange={(e) => setD({ ...d, ...apptFromOption(fs, e.target.value) })}>{apptOptions(fs).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
             <Field label="Référence inscription"><Input value={r.external_ref ?? ''} onChange={(e) => setD({ ...d, external_ref: e.target.value })} /></Field>
             <Field label="Nombre de participants"><Input type="number" min={0} value={r.participants_count ?? ''} onChange={(e) => setD({ ...d, participants_count: e.target.value ? Number(e.target.value) : null })} /></Field>
             <Field label="Notes" className="col-span-2"><Textarea value={r.notes ?? ''} onChange={(e) => setD({ ...d, notes: e.target.value })} /></Field>
