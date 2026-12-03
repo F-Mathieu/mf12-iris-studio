@@ -5,6 +5,7 @@ import { initDb } from './lib/db';
 import { seedIfEmpty } from './services/seed';
 import { applyDataUpgrades } from './services/onelab';
 import { autoBackupIfDue } from './services/backup';
+import { loadFlagSettings } from './services/flags';
 import App from './App';
 
 const root = createRoot(document.getElementById('root')!);
@@ -14,6 +15,7 @@ async function boot() {
     await initDb();
     await seedIfEmpty();
     await applyDataUpgrades();
+    await loadFlagSettings().catch(() => {});
     root.render(<StrictMode><App /></StrictMode>);
     autoBackupIfDue().catch((e) => console.warn('Sauvegarde auto', e));
     setInterval(() => autoBackupIfDue().catch(() => {}), 3600e3);

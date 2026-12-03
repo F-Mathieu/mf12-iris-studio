@@ -10,6 +10,7 @@ export const APPT_STATUS: Record<ApptStatus, string> = {
 export interface RegistrationRow {
   id: string; session_id: string; family_id: string; external_ref: string | null; participants_count: number | null;
   notes: string | null; appt_date: string | null; appt_time: string | null; appt_duration: number | null; appt_status: ApptStatus;
+  /** Date the « absent sans prévenir » e-mail was prepared. */ noshow_mail_at?: string | null;
   family_name: string; contact_first_name: string | null; phone: string | null; email: string | null;
   participant_names: string | null; nb_participants: number;
   order_id: string | null; order_status: string | null; order_total: number | null; paid_cents: number | null;

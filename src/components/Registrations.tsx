@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Download, Send, Pencil, ShoppingBag, Trash2, Upload, UserPlus, Users } from 'lucide-react';
+import { BookOpen, Download, MailWarning, Send, Pencil, ShoppingBag, Trash2, Upload, UserPlus, Users } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge, Button, Card, DataTable, Empty, Field, IconButton, Input, Modal, SearchInput, Select, Textarea, cx, useConfirm, useDebounced, useAsync } from './ui';
 import { ApptStatusPicker, OrderBadge, PayBadge } from './badges';
 import { FamilyForm } from './FamilyForm';
@@ -12,7 +13,9 @@ import { saveFile } from '../lib/files';
 import { eur } from '../lib/money';
 import { slug, fmtDate } from '../lib/format';
 import { act } from '../lib/act';
-import { emailSessionOffers } from '../services/mail';
+import { emailNoShow, emailSessionOffers } from '../services/mail';
+import { FamilyFlags, useFamilyFlags } from './FamilyFlags';
+import { registrationWarning } from '../services/flags';
 
 export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { sessionId: string; sessionName: string; regs: RegistrationRow[]; reload: () => void }) {
   const nav = useNavigate();
@@ -29,6 +32,7 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
     return s ? regs.filter((r) => [r.family_name, r.contact_first_name, r.phone, r.external_ref, r.participant_names].some((x) => x?.toLowerCase().includes(s))) : regs;
   }, [regs, q]);
 
+  const flags = useFamilyFlags(regs.map((r) => r.family_id), regs);
   const downloadTemplate = () => act(async () => (await saveFile(`modele-inscriptions-${slug(sessionName)}.csv`, registrationTemplate(), [{ name: 'CSV', extensions: ['csv'] }])) && 'ok', 'Modèle CSV enregistré');
 
   return (
@@ -49,7 +53,7 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
           columns={[
             { key: 'time', header: 'RDV', sort: (r) => `${r.appt_date ?? ''}${r.appt_time ?? ''}`, cell: (r) => <span className="tabular">{r.appt_time ?? '—'}{r.appt_date && <span className="ml-1 text-[11.5px] text-mist-400">{fmtDate(r.appt_date, { day: '2-digit', month: '2-digit' })}</span>}</span> },
             { key: 'ref', header: 'Réf.', sort: (r) => r.external_ref ?? '', cell: (r) => <span className="font-mono text-[12px] text-mist-300">{r.external_ref ?? ''}</span> },
-            { key: 'family', header: 'Famille', sort: (r) => r.family_name, cell: (r) => <div><button className="font-medium hover:text-gold-300" onClick={() => setEditFamily(r.family_id)}>{r.family_name}</button><div className="text-[12px] text-mist-400">{[r.contact_first_name, r.phone].filter(Boolean).join(' · ')}</div></div> },
+            { key: 'family', header: 'Famille', sort: (r) => r.family_name, cell: (r) => <div><button className="font-medium hover:text-gold-300" onClick={() => setEditFamily(r.family_id)}>{r.family_name}</button><FamilyFlags className="ml-1.5" flag={flags.data?.get(r.family_id)} compact /><div className="text-[12px] text-mist-400">{[r.contact_first_name, r.phone].filter(Boolean).join(' · ')}</div></div> },
             { key: 'parts', header: 'Participants', cell: (r) => <div className="max-w-[220px] truncate text-mist-300" title={r.participant_names ?? ''}><span className="mr-1.5 tabular text-mist-100">{r.nb_participants || r.participants_count || 0}</span>{r.participant_names}</div> },
             { key: 'status', header: 'Statut', cell: (r) => <ApptStatusPicker id={r.id} s={r.appt_status} onChanged={reload} /> },
             { key: 'order', header: 'Commande', cell: (r) => r.order_status ? <div className="flex items-center gap-1.5"><OrderBadge s={r.order_status as 'validee'} />{r.order_status === 'validee' && <PayBadge total={r.order_total ?? 0} paid={r.paid_cents ?? 0} />}</div> : <span className="text-mist-400">—</span> },
@@ -67,6 +71,10 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
                 <IconButton title={r.email ? `Envoyer les offres de la séance par e-mail (${r.email})` : 'Envoyer les offres de la séance par e-mail (aucune adresse : à saisir dans Mail)'}
                   onClick={() => act(() => emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email }),
                     (how) => (how === 'mail' ? `E-mail prêt dans Mail : offres pour ${r.family_name}${r.email ? '' : ' — aucune adresse e-mail'}` : 'Brochure enregistrée — joignez-la au message ouvert'))}><BookOpen className="size-4" /></IconButton>
+                {r.appt_status === 'absent' && <IconButton title={`E-mail « absent sans prévenir »${r.noshow_mail_at ? ` — déjà préparé le ${fmtDate(r.noshow_mail_at)}` : ''}${r.email ? ` (${r.email})` : ' (aucune adresse : à saisir dans Mail)'}`}
+                  className={r.noshow_mail_at ? 'text-mist-500' : 'text-red-300'}
+                  onClick={async () => { if (r.noshow_mail_at && !(await confirm({ title: 'Renvoyer l’e-mail d’absence ?', text: `Il a déjà été préparé le ${fmtDate(r.noshow_mail_at)}.`, confirm: 'Renvoyer' }))) return;
+                    await act(() => emailNoShow(r.id), (how) => (how === 'mail' ? `E-mail d’absence prêt dans Mail pour ${r.family_name}` : 'Message ouvert dans votre messagerie')); reload(); }}><MailWarning className="size-4" /></IconButton>}
                 <IconButton title="Modifier l’inscription (nom, prénom, coordonnées, rendez-vous)" onClick={() => setEditReg(r)}><Pencil className="size-4" /></IconButton>
                 <IconButton title="Retirer de la séance" onClick={async () => { if (await confirm({ title: 'Retirer cette famille de la séance ?', text: 'La fiche famille est conservée dans la base clients.', danger: true, confirm: 'Retirer' })) await act(() => deleteRegistration(r.id).then(reload), 'Inscription retirée'); }}><Trash2 className="size-4" /></IconButton>
               </div>) },
@@ -77,7 +85,7 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
       <FamilyForm open={addOpen} title="Ajouter une famille à la séance" submitLabel="Ajouter" onClose={() => setAddOpen(false)}
         onSubmitNew={async (input) => { await addRegistration(sessionId, { input }); setAddOpen(false); reload(); }} />
       <FamilyForm open={!!editFamily} familyId={editFamily} onClose={() => setEditFamily(null)} onSaved={() => { setEditFamily(null); reload(); }} />
-      <ExistingFamilyDialog open={existingOpen} onClose={() => setExistingOpen(false)} onPick={async (id) => { if (await act(() => addRegistration(sessionId, { id }), 'Famille ajoutée')) { setExistingOpen(false); reload(); } }} />
+      <ExistingFamilyDialog open={existingOpen} onClose={() => setExistingOpen(false)} onPick={async (id) => { if (await act(() => addRegistration(sessionId, { id }), 'Famille ajoutée')) { setExistingOpen(false); reload(); const w = await registrationWarning(id); if (w) toast.warning(w, { duration: 10000 }); } }} />
       <AppointmentDialog reg={editReg} onClose={() => setEditReg(null)} onSaved={() => { setEditReg(null); reload(); }} />
     </>
   );
@@ -136,13 +144,14 @@ function ExistingFamilyDialog({ open, onClose, onPick }: { open: boolean; onClos
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const { data } = useAsync(() => (open ? searchFamilies(dq, 30) : Promise.resolve([])), [dq, open]);
+  const flags = useFamilyFlags(data?.map((f) => f.id));
   return (
     <Modal open={open} onClose={onClose} title="Inscrire une famille existante" size="md">
       <SearchInput autoFocus value={q} onChange={setQ} placeholder="Nom, téléphone, référence…" />
       <div className="mt-3 max-h-[50vh] divide-y divide-ink-700 overflow-auto">
         {data?.map((f) => (
           <button key={f.id} onClick={() => onPick(f.id)} className="flex w-full items-center justify-between px-2 py-2.5 text-left hover:bg-ink-750">
-            <div><div className="font-medium">{f.name}</div><div className="text-[12px] text-mist-400">{[f.contact_first_name, f.phone, f.email].filter(Boolean).join(' · ')}</div></div>
+            <div><div className="font-medium">{f.name}<FamilyFlags className="ml-1.5" flag={flags.data?.get(f.id)} /></div><div className="text-[12px] text-mist-400">{[f.contact_first_name, f.phone, f.email].filter(Boolean).join(' · ')}</div></div>
             <Badge>{f.participants_count} part.</Badge>
           </button>
         ))}

@@ -5,6 +5,7 @@ import { decodeCsvBytes, parseRegistrationCsv, REGISTRATION_HELP } from '../lib/
 import { applyImport, planImport, type ConflictAction, type ImportPlanRow } from '../services/registrations';
 import { CSV_FILTER, pickFiles } from '../lib/files';
 import { act } from '../lib/act';
+import { FamilyFlags, useFamilyFlags } from './FamilyFlags';
 
 export function ImportDialog({ open, sessionId, onClose, onDone }: { open: boolean; sessionId: string; onClose: () => void; onDone: () => void }) {
   const [plan, setPlan] = useState<ImportPlanRow[] | null>(null);
@@ -12,6 +13,8 @@ export function ImportDialog({ open, sessionId, onClose, onDone }: { open: boole
   const [missing, setMissing] = useState<string[]>([]);
   const [decisions, setDecisions] = useState<Record<number, ConflictAction>>({});
   const [busy, setBusy] = useState(false);
+  const flags = useFamilyFlags(plan?.map((p) => p.familyId).filter((x): x is string => !!x) ?? []);
+  const flagged = plan?.filter((p) => p.familyId && flags.data?.get(p.familyId)?.level).length ?? 0;
   const reset = () => { setPlan(null); setFileName(''); setMissing([]); setDecisions({}); };
   const close = () => { reset(); onClose(); };
 
@@ -61,6 +64,7 @@ export function ImportDialog({ open, sessionId, onClose, onDone }: { open: boole
               {(['ignore', 'update'] as const).map((a) => <Button key={a} size="sm" variant="subtle" onClick={() => setDecisions(Object.fromEntries(plan.filter((p) => p.kind === 'conflict').map((p) => [p.row.line, a])))}>{a === 'ignore' ? 'Ignorer' : 'Mettre à jour'}</Button>)}
             </div>
           )}
+          {flagged > 0 && <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-200"><AlertTriangle className="size-4" />Attention : {flagged} famille(s) de ce fichier ont déjà été absentes sans prévenir (drapeau dans la liste).</div>}
           <div className="max-h-[50vh] overflow-auto rounded-xl border border-ink-700">
             <table className="w-full text-[12.5px]">
               <thead className="sticky top-0 bg-ink-800 text-left text-[11px] tracking-wider text-mist-400 uppercase">
@@ -71,7 +75,7 @@ export function ImportDialog({ open, sessionId, onClose, onDone }: { open: boole
                   <tr key={p.row.line} className={cx('border-t border-ink-700/60', p.kind === 'error' && 'bg-red-500/5')}>
                     <td className="px-3 py-2 text-mist-400 tabular">{p.row.line}</td>
                     <td className="px-3 py-2 font-mono">{p.row.ref}</td>
-                    <td className="px-3 py-2 font-medium">{p.row.lastName} <span className="font-normal text-mist-400">{p.row.firstName}</span></td>
+                    <td className="px-3 py-2 font-medium">{p.row.lastName} <span className="font-normal text-mist-400">{p.row.firstName}</span>{p.familyId && <FamilyFlags className="ml-1" flag={flags.data?.get(p.familyId)} />}</td>
                     <td className="px-3 py-2 tabular">{p.row.phone}</td>
                     <td className="px-3 py-2 tabular">{p.row.date ?? ''} {p.row.time ?? ''}</td>
                     <td className="px-3 py-2">{p.row.participants.join(', ')}{p.row.count != null && <span className="text-mist-400"> ({p.row.count})</span>}</td>

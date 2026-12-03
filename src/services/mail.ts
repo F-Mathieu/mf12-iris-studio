@@ -6,7 +6,7 @@ import { isTauri } from '../lib/db';
 import { getSetting } from './base';
 import { universeText } from './universes';
 import { invoicePdfOf, orderRecapPdf, sessionBrochurePdf } from './documents';
-import { invoiceMailBody, invoiceMailSubject, mailtoUrl, offersMailBody, offersMailSubject, quoteMailBody, quoteMailSubject, recapMailBody, recapMailSubject, signatureOf } from '../lib/invoiceMail';
+import { invoiceMailBody, invoiceMailSubject, mailtoUrl, noshowMailBody, noshowMailSubject, offersMailBody, offersMailSubject, quoteMailBody, quoteMailSubject, recapMailBody, recapMailSubject, signatureOf } from '../lib/invoiceMail';
 import { saveFile } from '../lib/files';
 import { slug } from '../lib/format';
 import { clientName, sellerInfo, type InvoiceData, type InvoiceRow } from './invoices';
@@ -86,4 +86,22 @@ export async function emailSessionOffers(r: { sessionId: string; sessionName: st
     body: offersMailBody({ firstName: r.firstName, client, session: r.sessionName, signature: signatureOf(seller) }, tpl),
     files: [{ name: `offres-${slug(r.sessionName)}-${slug(r.familyName)}.pdf`, bytes: brochure }],
   });
+}
+
+/** « Absent sans prévenir » e-mail for one registration (no attachment); the sending date is noted on the registration. */
+export async function emailNoShow(regId: string): Promise<MailResult> {
+  const { one, run, nowIso } = await import('./base');
+  const { fmtDate } = await import('../lib/format');
+  const r = await one<{ session: string; date: string | null; time: string | null; name: string; first: string | null; email: string | null }>(
+    `SELECT s.name session, COALESCE(r.appt_date, s.date) date, r.appt_time time, f.name, f.contact_first_name first, f.email
+     FROM session_registrations r JOIN sessions s ON s.id=r.session_id JOIN families f ON f.id=r.family_id WHERE r.id=?`, [regId]);
+  if (!r) throw new Error('Inscription introuvable');
+  const [seller, tpl] = await Promise.all([sellerInfo(), getSetting('noshow_mail_body')]);
+  const res = await composeMail({
+    to: (r.email ?? '').trim(), subject: noshowMailSubject(r.session),
+    body: noshowMailBody({ firstName: r.first, client: clientName(r.first, r.name), session: r.session, date: r.date ? fmtDate(r.date) : '', time: r.time, signature: signatureOf(seller) }, tpl),
+    files: [],
+  });
+  await run('UPDATE session_registrations SET noshow_mail_at=? WHERE id=?', [nowIso().slice(0, 10), regId]);
+  return res;
 }

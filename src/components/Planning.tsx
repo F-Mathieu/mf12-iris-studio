@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Clock, GripVertical, ShoppingBag, UserCheck, UserRound } from 'lucide-react';
 import { Badge, Button, Card, Empty, Segmented, SearchInput, Select, cx } from './ui';
 import { ApptStatusPicker, OrderBadge } from './badges';
+import { FamilyFlags, useFamilyFlags } from './FamilyFlags';
 import { AppointmentDialog } from './Registrations';
 import { APPT_STATUS, updateRegistration, type ApptStatus, type RegistrationRow } from '../services/registrations';
 import type { Session } from '../services/sessions';
@@ -39,12 +40,13 @@ export function Planning({ session, regs, reload }: { session: Session; regs: Re
   const move = (id: string, t: string) => act(() => updateRegistration(id, { appt_time: t, appt_date: regs.find((r) => r.id === id)?.appt_date ?? session.date }).then(reload), `Rendez-vous déplacé à ${t}`);
   const sell = (r: RegistrationRow) => nav(r.order_id ? (r.order_status === 'validee' ? `/commandes/${r.order_id}` : `/vente/commande/${r.order_id}`) : `/vente/${session.id}/${r.id}`);
 
+  const flags = useFamilyFlags(regs.map((r) => r.family_id), regs);
   const RegCard = ({ r }: { r: RegistrationRow }) => (
     <div draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; setDragId(r.id); }} onDragEnd={() => setDragId(null)}
       className={cx('group flex items-center gap-3 rounded-xl border border-ink-700 bg-ink-800 px-3 py-2.5 transition hover:border-ink-500', r.appt_status === 'en_cours' && 'border-gold-500/50 bg-gold-500/5')}>
       <GripVertical className="size-4 shrink-0 cursor-grab text-mist-400/60" />
       <button className="min-w-0 flex-1 text-left" onClick={() => sell(r)}>
-        <div className="truncate font-medium">{r.family_name}</div>
+        <div className="truncate font-medium">{r.family_name}<FamilyFlags className="ml-1.5" flag={flags.data?.get(r.family_id)} compact /></div>
         <div className="truncate text-[12px] text-mist-400">{r.nb_participants || r.participants_count || 0} part. · {r.participant_names || '—'}</div>
       </button>
       {r.order_status && <OrderBadge s={r.order_status as 'validee'} />}
@@ -103,7 +105,7 @@ export function Planning({ session, regs, reload }: { session: Session; regs: Re
             return (
               <Card key={t} className={cx('p-3', n.length > session.slot_capacity && 'border-amber-500/40')}>
                 <div className="flex items-center justify-between"><span className="font-semibold tabular">{t}</span><Badge tone={n.length > session.slot_capacity ? 'amber' : full ? 'gold' : 'neutral'}>{n.length}/{session.slot_capacity}</Badge></div>
-                <div className="mt-2 space-y-1">{n.map((r) => <div key={r.id} className="flex items-center justify-between text-[12.5px]"><button className="truncate hover:text-gold-300" onClick={() => sell(r)}>{r.family_name}</button><ApptStatusPicker id={r.id} s={r.appt_status} onChanged={reload} /></div>)}</div>
+                <div className="mt-2 space-y-1">{n.map((r) => <div key={r.id} className="flex items-center justify-between text-[12.5px]"><span className="flex min-w-0 items-center gap-1"><button className="truncate hover:text-gold-300" onClick={() => sell(r)}>{r.family_name}</button><FamilyFlags flag={flags.data?.get(r.family_id)} compact /></span><ApptStatusPicker id={r.id} s={r.appt_status} onChanged={reload} /></div>)}</div>
               </Card>
             );
           })}

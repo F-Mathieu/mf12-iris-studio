@@ -118,6 +118,7 @@ export async function mergeFamilies(keep: string, drop: string) {
     { sql: 'UPDATE OR IGNORE session_registrations SET family_id=? WHERE family_id=?', params: [keep, drop] },
     { sql: 'UPDATE orders SET family_id=? WHERE family_id=?', params: [keep, drop] },
     { sql: 'UPDATE participants SET family_id=? WHERE family_id=?', params: [keep, drop] },
+    { sql: 'UPDATE OR IGNORE family_tags SET family_id=? WHERE family_id=?', params: [keep, drop] },
     { sql: 'DELETE FROM families WHERE id=?', params: [drop] },
     auditStmt('family', keep, 'merge', { merged: drop }),
   ]);

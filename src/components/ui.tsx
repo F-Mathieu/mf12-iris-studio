@@ -115,8 +115,10 @@ const TONES = {
   violet: 'bg-violet-500/12 text-violet-300 ring-1 ring-violet-500/20',
 };
 export type Tone = keyof typeof TONES;
-export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
-  return <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-medium', TONES[tone], className)}>{children}</span>;
+/** color: custom hex colour (labels, statuses chosen in Settings), instead of the tone. */
+export function Badge({ tone = 'neutral', color, title, children, className }: { tone?: Tone; color?: string | null; title?: string; children: ReactNode; className?: string }) {
+  return <span title={title} className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-medium', !color && TONES[tone], className)}
+    style={color ? { backgroundColor: `${color}26`, color, boxShadow: `inset 0 0 0 1px ${color}55` } : undefined}>{children}</span>;
 }
 export function PageHeader({ title, subtitle, actions, back }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; back?: () => void }) {
   return (

@@ -104,3 +104,20 @@ export function offersMailBody(v: { firstName?: string | null; client: string; s
   const vars: Record<string, string> = { bonjour: first ? `Bonjour ${first},` : 'Bonjour,', prenom: first, client: v.client, seance: v.session, signature: v.signature };
   return (template?.trim() ? template : DEFAULT_OFFERS_MAIL).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)).replace(/\n{3,}/g, '\n\n').trim();
 }
+
+/* ---------------- client absent without notice */
+export const DEFAULT_NOSHOW_MAIL = `{bonjour}
+
+Nous vous attendions le {date}{heure} pour la séance « {seance} », mais vous n’êtes pas venus.
+
+Ce créneau aurait pu profiter à une autre famille : merci de nous prévenir la prochaine fois si vous ne pouvez pas venir, même au dernier moment.
+
+Belle journée,
+{signature}`;
+export const NOSHOW_PLACEHOLDERS = '{bonjour} {prenom} {client} {seance} {date} {heure} {signature}';
+export const noshowMailSubject = (session: string) => `Votre rendez-vous – ${session} – MF/1.2`;
+export function noshowMailBody(v: { firstName?: string | null; client: string; session: string; date: string; time?: string | null; signature: string }, template?: string | null): string {
+  const first = v.firstName?.trim() ?? '';
+  const vars: Record<string, string> = { bonjour: first ? `Bonjour ${first},` : 'Bonjour,', prenom: first, client: v.client, seance: v.session, date: v.date, heure: v.time ? ` à ${v.time.replace(':', 'h')}` : '', signature: v.signature };
+  return (template?.trim() ? template : DEFAULT_NOSHOW_MAIL).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)).replace(/\n{3,}/g, '\n\n').trim();
+}

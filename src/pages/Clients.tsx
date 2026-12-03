@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, useAsync, useConfirm, useDebounced } from '../components/ui';
+import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, Select, useAsync, useConfirm, useDebounced, cx } from '../components/ui';
 import { ApptStatusPicker, OrderBadge } from '../components/badges';
 import type { ApptStatus } from '../services/registrations';
 import { FamilyForm } from '../components/FamilyForm';
@@ -12,11 +12,17 @@ import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
+import { FamilyFlags, useFamilyFlags } from '../components/FamilyFlags';
+import { listTags, setFamilyTags } from '../services/flags';
+import { Tags } from 'lucide-react';
 
 export default function Clients() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 150);
   const list = useAsync(() => searchFamilies(dq, 2000), [dq]);
+  const flags = useFamilyFlags(undefined, list.data);
+  const [tagFilter, setTagFilter] = useState('');
+  const tags = useAsync(() => listTags(), []);
   const [open, setOpen] = useState<string | null>(null);
   const [create, setCreate] = useState(false);
   const [dups, setDups] = useState(false);
@@ -28,12 +34,18 @@ export default function Clients() {
           <Button variant="ghost" icon={<Download className="size-4" />} onClick={() => act(async () => saveFile(`familles-${todayIso()}.csv`, await exportCsv('familles'), [{ name: 'CSV', extensions: ['csv'] }]), 'Export enregistré')}>Export CSV</Button>
           <Button variant="gold" icon={<Plus className="size-4" />} onClick={() => setCreate(true)}>Nouvelle famille</Button>
         </>} />
-      <SearchInput autoFocus value={q} onChange={setQ} className="mb-4 w-96" placeholder="Nom, téléphone, référence inscription ou photo…" />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchInput autoFocus value={q} onChange={setQ} className="w-96" placeholder="Nom, téléphone, référence inscription ou photo…" />
+        <Select className="w-60" value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+          <option value="">Tous les clients</option><option value="absent">Absents sans prévenir</option>
+          {tags.data?.map((t) => <option key={t.id} value={t.id}>Libellé : {t.name}</option>)}
+        </Select>
+      </div>
       <Card>
-        <DataTable<FamilyRow> rows={list.data ?? []} rowKey={(r) => r.id} onRowClick={(r) => setOpen(r.id)}
+        <DataTable<FamilyRow> rows={(list.data ?? []).filter((r) => !tagFilter || (tagFilter === 'absent' ? !!flags.data?.get(r.id)?.level : flags.data?.get(r.id)?.tags.some((t) => t.id === tagFilter)))} rowKey={(r) => r.id} onRowClick={(r) => setOpen(r.id)}
           empty={<Empty icon={<Users className="size-5" />} title={q ? 'Aucun résultat' : 'Aucune famille'} text="Les familles sont créées par import CSV ou manuellement." />}
           columns={[
-            { key: 'n', header: 'Famille', sort: (r) => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
+            { key: 'n', header: 'Famille', sort: (r) => r.name, cell: (r) => <span className="font-medium">{r.name}<FamilyFlags className="ml-1.5" flag={flags.data?.get(r.id)} /></span> },
             { key: 'c', header: 'Contact', cell: (r) => <span className="text-mist-300">{r.contact_first_name}</span> },
             { key: 't', header: 'Téléphone', cell: (r) => <span className="tabular">{r.phone}</span> },
             { key: 'e', header: 'E-mail', cell: (r) => <span className="text-mist-300">{r.email}</span> },
@@ -65,6 +77,7 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
       </>}>
       {!f ? <Loading /> : (
         <div className="space-y-5">
+          <FamilyTagsEditor familyId={id} onChanged={onChanged} />
           {f.family.notes && <div className="rounded-xl bg-ink-800 px-4 py-3 text-[13px] text-mist-200">{f.family.notes}</div>}
           <div>
             <div className="mb-2 text-[13px] font-semibold">Participants</div>
@@ -101,5 +114,34 @@ function DuplicatesDialog({ onClose }: { onClose: () => void }) {
         ))}</div>
       )}
     </Modal>
+  );
+}
+
+/** Labels of a client (created in Settings → Clients) + absences without notice. */
+function FamilyTagsEditor({ familyId, onChanged }: { familyId: string; onChanged: () => void }) {
+  const nav = useNavigate();
+  const all = useAsync(() => listTags(), []);
+  const flags = useFamilyFlags([familyId]);
+  const f = flags.data?.get(familyId);
+  const on = new Set(f?.tags.map((t) => t.id));
+  const toggle = (id: string) => act(() => setFamilyTags(familyId, on.has(id) ? [...on].filter((x) => x !== id) : [...on, id])).then(() => { flags.reload(); onChanged(); });
+  return (
+    <div className="space-y-2">
+      {!!f?.absences.length && (
+        <div className="rounded-xl border border-red-500/25 bg-red-500/[0.07] px-4 py-2.5 text-[12.5px]">
+          <div className="mb-1 flex items-center gap-2 font-medium"><FamilyFlags flag={{ ...f, tags: [] }} />{!f.level && <span>{f.absences.length} absence(s) sans prévenir</span>}</div>
+          {f.absences.map((a) => <div key={a.regId} className="text-mist-300">{a.session} · {fmtDate(a.date)}{a.mailAt && <span className="text-mist-500"> — e-mail préparé le {fmtDate(a.mailAt)}</span>}</div>)}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Tags className="size-4 text-mist-400" />
+        {all.data?.map((t) => (
+          <button key={t.id} type="button" onClick={() => toggle(t.id)} title={on.has(t.id) ? 'Retirer ce libellé' : 'Ajouter ce libellé'}
+            className={cx('rounded-full transition', on.has(t.id) ? '' : 'opacity-35 grayscale hover:opacity-70')}><Badge color={t.color}>{t.name}</Badge></button>
+        ))}
+        {!all.data?.length && <span className="text-[12px] text-mist-400">Aucun libellé.</span>}
+        <button type="button" className="text-[12px] text-gold-300 hover:underline" onClick={() => nav('/parametres?tab=clients')}>Gérer les libellés…</button>
+      </div>
+    </div>
   );
 }

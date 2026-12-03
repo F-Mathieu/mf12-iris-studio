@@ -456,6 +456,17 @@ ALTER TABLE universes ADD COLUMN brochure_cover_media_id TEXT;
 ALTER TABLE product_variants ADD COLUMN calc_json TEXT;
 ALTER TABLE sessions ADD COLUMN brochure_cover_media_id TEXT;
 `,
+  /* 32 — libellés clients (créés par l’utilisateur, avec couleur) et date d’envoi de l’e-mail « absence sans prévenir ». */ `
+CREATE TABLE tags (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE family_tags (
+  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE, tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (family_id, tag_id)
+);
+CREATE INDEX idx_family_tags_tag ON family_tags(tag_id);
+ALTER TABLE session_registrations ADD COLUMN noshow_mail_at TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

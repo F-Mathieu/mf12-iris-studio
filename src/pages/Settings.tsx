@@ -14,6 +14,7 @@ import { fmtDateTime } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
 import { PreviewsUsageCard } from '../components/SessionPhotos';
+import { ClientFlagsSettings } from '../components/ClientFlagsSettings';
 import { DEFAULT_PROOF_MAIL, DEFAULT_PROOF_QUOTE_MAIL } from '../services/proofs';
 import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
 import { DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
@@ -129,6 +130,7 @@ export default function Settings() {
             <div className="p-5 text-[13px] text-mist-300">Seul le nom de famille est obligatoire. Depuis la fiche d’une famille : correction, export CSV, suppression (si aucune commande) ou anonymisation (commandes conservées). Aucune donnée bancaire n’est stockée.</div>
           </Card>
         </div>
+        <ClientFlagsSettings />
         <Card className="col-span-2">
           <CardHeader title="Tableau de bord — actions requises" subtitle="Délais (en jours) au-delà desquels une situation apparaît dans « Actions requises ». Le double du délai la rend prioritaire." />
           <div className="grid grid-cols-5 items-end gap-4 p-5">
