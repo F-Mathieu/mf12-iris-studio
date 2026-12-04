@@ -297,6 +297,15 @@ export function invoicePdf(d: InvoiceData): Uint8Array {
   doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.text('TVA non applicable, art. 293 B du CGI', 14, y); doc.setFont('helvetica', 'normal');
   y += 6;
   if (devis) {
+    if (d.remarks) {
+      doc.setFont('helvetica', 'bold'); doc.text('Remarques', 14, y); doc.setFont('helvetica', 'normal'); y += 5;
+      for (const line of doc.splitTextToSize(d.remarks, 182) as string[]) {
+        if (y > 280) { doc.addPage(); y = 20; }
+        doc.text(line, 14, y); y += 4.5;
+      }
+      y += 4;
+      if (y > 255) { doc.addPage(); y = 20; } // keep payment terms off the footer
+    }
     if (d.instalments?.length) {
       doc.text(`Modalités de paiement — en ${d.instalments.length} fois :`, 14, y);
       d.instalments.forEach((x) => { y += 4.5; doc.text(`${x.n}. ${fmtDate(x.date)} — ${eur(x.amount)}`, 18, y); }); y += 6;

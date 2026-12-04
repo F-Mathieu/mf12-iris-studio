@@ -22,6 +22,8 @@ export interface InvoiceData {
   kind: 'facture' | 'avoir' | 'devis'; number: string; date: string; saleDate: string;
   /** Devis only: end of validity, extra conditions. */
   validUntil?: string; quoteTerms?: string | null;
+  /** Devis (mariage) : remarques libres saisies sur le devis, sauts de ligne conservés. */
+  remarks?: string | null;
   /** Devis: layout of each creation (numbered iris + names). */
   sketches?: CompositionSketch[];
   seller: Seller; client: { name: string; phone?: string | null; email?: string | null };

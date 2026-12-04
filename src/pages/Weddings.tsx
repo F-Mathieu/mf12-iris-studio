@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarHeart, FileDown, FileSignature, Mail, Plus, Save, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
@@ -127,6 +127,13 @@ function WeddingDetail({ id }: { id: string }) {
 }
 
 /* ------------------------------------------------------------------ devis & contrat */
+/** Multi-line field that grows with its text (Entrée = new line). */
+function GrowText({ value, rows = 1, className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const r = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { const el = r.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } }, [value]);
+  return <Textarea ref={r} rows={rows} value={value} className={cx('resize-none overflow-hidden', className)} {...p} />;
+}
+
 function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
   const confirm = useConfirm();
   const nav = useNavigate();
@@ -164,11 +171,11 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
           <div className="space-y-2 px-5 py-4">
             {!items.length && <div className="py-4 text-center text-[13px] text-mist-400">Aucune ligne. Ajoutez un forfait du catalogue ou une ligne libre.</div>}
             {items.map((i) => (
-              <div key={i.key} className="grid grid-cols-[1fr_70px_130px_100px_auto] items-center gap-2">
-                <Input value={i.productName} placeholder="Désignation (ex. Forfait photo journée, Film 10 min, Drone…)" onChange={(e) => upd(i.key, { productName: e.target.value })} />
+              <div key={i.key} className="grid grid-cols-[1fr_70px_130px_100px_auto] items-start gap-2">
+                <GrowText value={i.productName} placeholder={'Désignation (ex. Forfait photo journée, Film 10 min, Drone…)\nEntrée pour aller à la ligne et détailler la prestation.'} onChange={(e) => upd(i.key, { productName: e.target.value })} />
                 <Input type="number" min={1} value={i.qty} onChange={(e) => upd(i.key, { qty: Math.max(1, Number(e.target.value) || 1) })} />
                 <MoneyInput value={i.unitPriceCents} onChange={(c) => upd(i.key, { unitPriceCents: c ?? 0 })} />
-                <span className="text-right tabular">{eur(i.qty * i.unitPriceCents)}</span>
+                <span className="pt-2 text-right tabular">{eur(i.qty * i.unitPriceCents)}</span>
                 <IconButton title="Retirer" onClick={() => setItems(items.filter((x) => x.key !== i.key))}><Trash2 className="size-4" /></IconButton>
               </div>
             ))}
@@ -182,7 +189,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
               {!data.data.offer.length && <span className="text-[12px] text-mist-400">Catalogue → produits de l’univers « Mariage » (forfaits, options), prix dans un template de cet univers.</span>}
             </div>
             <div className="flex justify-end pt-2 text-[18px] font-semibold">Total <span className="ml-4 text-gold-400 tabular">{eur(total)}</span></div>
-            <Field label="Remarques (imprimées sur le devis)"><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+            <Field label="Remarques (imprimées sur le devis)"><GrowText rows={6} value={notes} placeholder="Texte libre : déroulé de la journée, détails des prestations, conditions particulières… Les sauts de ligne sont conservés sur le PDF." onChange={(e) => setNotes(e.target.value)} /></Field>
           </div>
         </Card>
         {w.order_id && signed && <OrderAttachments orderId={w.order_id} />}

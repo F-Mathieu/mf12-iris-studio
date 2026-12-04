@@ -1071,6 +1071,16 @@ describe('mariages', () => {
     expect((await W.weddingCart((await W.getWedding(id))!)).items.map((i) => i.productName)).toEqual(['Forfait photo journée', 'Film 12 min']);
     const q = await issueQuote(w.order_id!);
     expect(q.data.instalments?.map((x) => x.amount)).toEqual([90000, 210000]);
+    expect(q.data.remarks).toBe('option drone à confirmer'); // wedding remarks printed on the quote
+    // multi-line designation and remarks are kept as typed (new quote since the content changed)
+    const cur = (await W.weddingCart((await W.getWedding(id))!)).items;
+    await W.saveWeddingLines(id, cur.map((i, n) => (n === 0 ? { ...i, productName: 'Forfait photo journée\n- préparatifs\n- cérémonie' } : i)), 'Ligne 1\n\nLigne 3');
+    const q1b = await issueQuote(w.order_id!);
+    expect(q1b.created).toBe(true);
+    expect(q1b.data.lines[0].label).toBe('Forfait photo journée\n- préparatifs\n- cérémonie');
+    expect(q1b.data.remarks).toBe('Ligne 1\n\nLigne 3');
+    const { invoicePdf } = await import('../lib/pdf');
+    expect(invoicePdf(q1b.data).length).toBeGreaterThan(1000);
     expect(q.data.instalments?.[1].date).toBe('2027-06-12');
     // balance in 3 instalments
     await W.updateWedding(id, { balance_count: 3 });
