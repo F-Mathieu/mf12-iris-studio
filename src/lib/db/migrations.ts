@@ -514,6 +514,18 @@ ALTER TABLE order_discounts ADD COLUMN pct_bp INTEGER;
 CREATE INDEX idx_od_promo ON order_discounts(promo_code_id);
 ALTER TABLE families ADD COLUMN referred_by TEXT REFERENCES families(id) ON DELETE SET NULL;
 `,
+  /* 39 — rendez-vous lus dans le Calendrier du Mac (synchronisé avec l’iPhone) : copie locale, liens famille / inscription. */ `
+CREATE TABLE phone_events (
+  id TEXT PRIMARY KEY, calendar_id TEXT, calendar TEXT, title TEXT NOT NULL,
+  date TEXT NOT NULL, time TEXT, end_date TEXT, end_time TEXT, all_day INTEGER NOT NULL DEFAULT 0,
+  location TEXT, notes TEXT, recurring INTEGER NOT NULL DEFAULT 0,
+  family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+  suggested_family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+  registration_id TEXT REFERENCES session_registrations(id) ON DELETE SET NULL,
+  ignored INTEGER NOT NULL DEFAULT 0, removed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_phone_events_date ON phone_events(date);
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

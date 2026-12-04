@@ -4,5 +4,9 @@
 <dict>
   <key>NSAppleEventsUsageDescription</key>
   <string>MF/1.2 Studio ouvre l’app Mail pour préparer l’envoi des factures (destinataire, objet, pièce jointe).</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>MF/1.2 Studio lit vos rendez-vous du Calendrier (synchronisé avec l’iPhone) pour les afficher dans l’Agenda et les relier à vos clients. Lecture seule.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>MF/1.2 Studio lit vos rendez-vous du Calendrier (synchronisé avec l’iPhone) pour les afficher dans l’Agenda et les relier à vos clients. Lecture seule.</string>
 </dict>
 </plist>

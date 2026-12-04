@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{Manager, State};
 
+mod calendar;
+
 const DB_FILE: &str = "studio.db";
 /// MF12 Iris Studio (the original app): its data folder sits next to ours (same parent), under its own identifier.
 const IRIS_IDENTIFIER: &str = "fr.mf12.irisstudio";
@@ -396,7 +398,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             db_select, db_execute, db_batch, db_backup, db_integrity, db_restore,
-            app_paths, list_backups, prune_backups, path_exists, compose_mail, iris_source, import_iris, open_data_folder
+            app_paths, list_backups, prune_backups, path_exists, compose_mail, iris_source, import_iris, open_data_folder,
+            calendar::calendar_status, calendar::calendar_request, calendar::calendar_list, calendar::calendar_events
         ])
         .run(tauri::generate_context!())
         .expect("error while running MF/1.2 Iris Studio");

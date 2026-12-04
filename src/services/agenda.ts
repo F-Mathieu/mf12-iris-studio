@@ -16,7 +16,7 @@ export interface CalendarEvent {
 }
 
 /** Everything shown in the agenda. source: where it comes from (only 'event' is edited in the agenda). */
-export type AgendaSource = 'event' | 'seance' | 'rdv' | 'mariage' | 'livraison' | 'echeance' | 'devis';
+export type AgendaSource = 'event' | 'seance' | 'rdv' | 'mariage' | 'livraison' | 'echeance' | 'devis' | 'iphone';
 export interface AgendaItem {
   key: string; source: AgendaSource; kind: string; date: string; end_date?: string | null; time?: string | null; end_time?: string | null;
   title: string; detail?: string | null; link?: string | null; done?: boolean; blocks?: boolean; event?: CalendarEvent;
@@ -60,7 +60,15 @@ export async function agenda(from: string, to: string): Promise<AgendaItem[]> {
   for (const e of events) out.push({ key: `e:${e.id}`, source: 'event', kind: e.kind, date: e.date, end_date: e.end_date, time: e.start_time, end_time: e.end_time,
     title: e.title, detail: e.location, done: !!e.done_at, blocks: !!e.blocks_day, event: e });
   for (const s of sessions) out.push({ key: `s:${s.id}`, source: 'seance', kind: 'seance', date: s.date, time: s.start_time, end_time: s.end_time, title: s.name, detail: s.location, link: `/seances/${s.id}`, blocks: true });
-  for (const r of appts) out.push({ key: `r:${r.id}`, source: 'rdv', kind: 'inscrit', date: r.appt_date, time: r.appt_time, title: `RDV ${r.family}`, detail: r.session, link: `/seances/${r.session_id}?tab=planning` });
+  // appointments read in the Mac / iPhone calendar (a registration linked to one is shown once, as the iPhone event)
+  const phone = await sel<{ id: string; title: string; date: string; time: string | null; end_date: string | null; end_time: string | null; calendar: string | null; registration_id: string | null; family: string | null; session: string | null; session_id: string | null }>(
+    `SELECT p.id, p.title, p.date, p.time, p.end_date, p.end_time, p.calendar, p.registration_id, f.name family, s.name session, s.id session_id
+     FROM phone_events p LEFT JOIN families f ON f.id=p.family_id LEFT JOIN session_registrations r ON r.id=p.registration_id LEFT JOIN sessions s ON s.id=r.session_id
+     WHERE p.removed_at IS NULL AND p.ignored=0 AND p.date <= ? AND COALESCE(p.end_date, p.date) >= ?`, [to, from]);
+  const linkedRegs = new Set(phone.map((p) => p.registration_id).filter(Boolean));
+  for (const p of phone) out.push({ key: `i:${p.id}`, source: 'iphone', kind: 'iphone', date: p.date, end_date: p.end_date, time: p.time, end_time: p.end_time, title: p.title,
+    detail: [p.calendar ? `iPhone · ${p.calendar}` : 'iPhone', p.family, p.session].filter(Boolean).join(' · '), link: p.session_id ? `/seances/${p.session_id}?tab=inscrits` : null });
+  for (const r of appts.filter((r) => !linkedRegs.has(r.id))) out.push({ key: `r:${r.id}`, source: 'rdv', kind: 'inscrit', date: r.appt_date, time: r.appt_time, title: `RDV ${r.family}`, detail: r.session, link: `/seances/${r.session_id}?tab=planning` });
   const couple = (w: { partner1: string; partner2: string | null }) => [w.partner1, w.partner2].filter(Boolean).join(' & ');
   for (const w of weddings) {
     const d = w.date!;

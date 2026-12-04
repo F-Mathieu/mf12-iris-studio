@@ -1998,3 +1998,50 @@ describe('codes promo et parrainage', () => {
     expect((await PC.sponsorsOverview())[0]).toMatchObject({ family_id: sponsor, referred: 2, rewards: 2, rewards_used: 1 });
   });
 });
+
+describe('rendez-vous de l’iPhone', () => {
+  it('reconnaissance de la famille, lien avec l’inscription, déplacement, suppression', async () => {
+    const PH = await import('../services/phoneCalendar');
+    const x = await setupSale();
+    await run("UPDATE sessions SET date='2026-12-12' WHERE id=?", [x.sid]);
+    await run("UPDATE families SET name='Martin', contact_first_name='Léa', phone='06 12 34 56 78' WHERE id=?", [x.reg.family_id]);
+    expect(PH.matchFamily('Séance Noël Léa 06.12.34.56.78', [{ id: 'a', name: 'Martin', first: 'Léa', phone: '+33 6 12 34 56 78', email: null }])).toEqual({ family_id: 'a', suggested_family_id: null });
+    expect(PH.matchFamily('RDV famille MARTIN', [{ id: 'a', name: 'Martin', first: null, phone: null, email: null }])).toEqual({ family_id: null, suggested_family_id: 'a' });
+    expect(PH.matchFamily('Martin', [{ id: 'a', name: 'Martin', first: 'Léa', phone: null, email: null }, { id: 'b', name: 'Martin', first: 'Paul', phone: null, email: null }]).suggested_family_id).toBeNull();
+    expect(PH.matchFamily('Martin Paul', [{ id: 'a', name: 'Martin', first: 'Léa', phone: null, email: null }, { id: 'b', name: 'Martin', first: 'Paul', phone: null, email: null }]).suggested_family_id).toBe('b');
+    const ts = (d: string, t: string) => new Date(`${d}T${t}:00`).getTime() / 1000;
+    const ev = (id: string, title: string, d: string, t: string, notes: string | null = null) => ({ id, calendar_id: 'c1', calendar: 'Pro', title, start: ts(d, t), end: ts(d, t) + 1800, all_day: false, location: null, notes, recurring: false });
+    let r = await PH.syncEvents([ev('E1', 'Noël Léa', '2026-12-12', '10:30', 'tel 06 12 34 56 78'), ev('E2', 'Dentiste', '2026-12-13', '09:00')], '2026-11-01', '2027-12-31');
+    expect(r).toMatchObject({ added: 2, linked: 1 });
+    let reg = await one<{ appt_date: string | null; appt_time: string | null }>('SELECT appt_date, appt_time FROM session_registrations WHERE id=?', [x.reg.id]);
+    expect(reg).toEqual({ appt_date: '2026-12-12', appt_time: '10:30' }); // empty time filled from the iPhone
+    let rows = await PH.listPhoneEvents('2026-12-01', '2026-12-31');
+    expect(rows.find((e) => e.title === 'Noël Léa')).toMatchObject({ family: 'Martin', session_id: x.sid });
+    expect((await PH.phoneCounts('2026-12-01')).todo).toBe(1); // the dentist
+    // agenda: the linked registration is shown once (as the iPhone event)
+    const { agenda } = await import('../services/agenda');
+    const ag = await agenda('2026-12-12', '2026-12-12');
+    expect(ag.filter((a) => a.source === 'iphone').map((a) => a.title)).toEqual(['Noël Léa']);
+    expect(ag.some((a) => a.source === 'rdv')).toBe(false);
+    // moved on the iPhone → the appointment follows; deleted → hidden
+    r = await PH.syncEvents([ev('E1', 'Noël Léa', '2026-12-12', '11:00', 'tel 06 12 34 56 78')], '2026-11-01', '2027-12-31');
+    expect(r).toMatchObject({ updated: 1, moved: 1, removed: 1 });
+    reg = await one('SELECT appt_date, appt_time FROM session_registrations WHERE id=?', [x.reg.id]);
+    expect(reg).toEqual({ appt_date: '2026-12-12', appt_time: '11:00' });
+    rows = await PH.listPhoneEvents('2026-12-01', '2026-12-31');
+    expect(rows.map((e) => e.title)).toEqual(['Noël Léa']);
+    // nothing changed: no write
+    expect(await PH.syncEvents([ev('E1', 'Noël Léa', '2026-12-12', '11:00', 'tel 06 12 34 56 78')], '2026-11-01', '2027-12-31')).toMatchObject({ added: 0, updated: 0, removed: 0 });
+    // manual: family by suggestion, registration by « Inscrire »
+    await PH.syncEvents([ev('E1', 'Noël Léa', '2026-12-12', '11:00', 'tel 06 12 34 56 78'), ev('E3', 'Photos famille Durand', '2026-12-20', '15:00')], '2026-11-01', '2027-12-31');
+    const { addRegistration } = await import('../services/registrations');
+    const other = await addRegistration(x.sid, { input: { name: 'Durand' } });
+    await run('DELETE FROM session_registrations WHERE id=?', [other.id]);
+    await PH.syncEvents([ev('E1', 'Noël Léa', '2026-12-12', '11:00', 'tel 06 12 34 56 78'), ev('E3', 'Photos famille Durand', '2026-12-20', '15:00'), ev('E4', 'Photos Durand', '2026-12-21', '15:00')], '2026-11-01', '2027-12-31');
+    const e4 = (await PH.listPhoneEvents('2026-12-21', '2026-12-21'))[0];
+    expect(e4.suggested).toBe('Durand');
+    await PH.linkFamily(e4.id, e4.suggested_family_id);
+    await PH.registerFromEvent(e4.id, x.sid);
+    expect(await one('SELECT appt_date, appt_time FROM session_registrations WHERE family_id=? AND session_id=?', [other.familyId, x.sid])).toEqual({ appt_date: '2026-12-21', appt_time: '15:00' });
+  });
+});

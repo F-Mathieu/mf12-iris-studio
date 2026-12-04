@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Loading, Modal, PageHeader, Segmented, Select, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
+import { PhoneEventsButton } from '../components/PhoneCalendar';
 import { agenda, bookedOn, deleteEvent, EVENT_KINDS, saveEvent, setEventDone, type AgendaItem, type CalendarEvent, type EventKind } from '../services/agenda';
 import { addDays } from '../lib/weddingTexts';
 import { fmtDate, fmtLongDate } from '../lib/format';
@@ -19,6 +20,7 @@ export const KIND_STYLE: Record<string, { label: string; cls: string }> = {
   livraison: { label: 'Livraison', cls: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40' },
   echeance: { label: 'Échéance', cls: 'bg-amber-500/15 text-amber-200 border-amber-400/40' },
   devis: { label: 'Devis', cls: 'bg-violet-500/15 text-violet-200 border-violet-400/40' },
+  iphone: { label: 'iPhone', cls: 'bg-indigo-500/15 text-indigo-200 border-indigo-400/40' },
   perso: { label: 'Personnel', cls: 'bg-ink-600/60 text-mist-200 border-ink-500' },
   autre: { label: 'Autre', cls: 'bg-ink-600/60 text-mist-200 border-ink-500' },
 };
@@ -55,7 +57,7 @@ export default function Agenda() {
   return (
     <>
       <PageHeader title="Agenda" subtitle="Prestations, séances, mariages, rendez-vous, livraisons (avec rappel), échéances de paiement, devis."
-        actions={<><RemindersButton /><Segmented value={view} onChange={setView} options={[{ id: 'mois', label: 'Mois' }, { id: 'liste', label: 'À venir' }]} />
+        actions={<><PhoneEventsButton onChanged={() => items.reload()} /><RemindersButton /><Segmented value={view} onChange={setView} options={[{ id: 'mois', label: 'Mois' }, { id: 'liste', label: 'À venir' }]} />
           <Button variant="gold" icon={<Plus className="size-4" />} onClick={() => setEdit({ date: day ?? today, kind: 'rdv' })}>Nouvel événement</Button></>} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {view === 'mois' && <>

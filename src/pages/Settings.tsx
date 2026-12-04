@@ -18,6 +18,8 @@ import { ClientFlagsSettings } from '../components/ClientFlagsSettings';
 import { DEFAULT_PROOF_MAIL, DEFAULT_PROOF_QUOTE_MAIL } from '../services/proofs';
 import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
 import { DEFAULT_INVITE_MAIL, INVITE_VARS } from '../services/invitations';
+import { PhoneSetup } from '../components/PhoneCalendar';
+import { Smartphone } from 'lucide-react';
 import { DEFAULT_DELIVERY_MAIL, DELIVERY_VARS, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, REMINDER_VARS, DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
 import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, WEDDING_VARS } from '../lib/weddingTexts';
 import { useNavigate } from 'react-router-dom';
@@ -131,6 +133,10 @@ export default function Settings() {
             <div className="p-5 text-[13px] text-mist-300">Seul le nom de famille est obligatoire. Depuis la fiche d’une famille : correction, export CSV, suppression (si aucune commande) ou anonymisation (commandes conservées). Aucune donnée bancaire n’est stockée.</div>
           </Card>
         </div>
+        <Card className="col-span-2">
+          <CardHeader title={<span className="flex items-center gap-2"><Smartphone className="size-4 text-gold-400" />Calendrier de l’iPhone</span>} subtitle="Rendez-vous lus dans le Calendrier du Mac (synchronisé avec l’iPhone), affichés dans l’Agenda et reliés aux clients. Lecture seule : rien n’est modifié sur l’iPhone." />
+          <div className="p-5"><PhoneSetup /></div>
+        </Card>
         <ClientFlagsSettings />
         <Card className="col-span-2">
           <CardHeader title="Tableau de bord — actions requises" subtitle="Délais (en jours) au-delà desquels une situation apparaît dans « Actions requises ». Le double du délai la rend prioritaire." />
