@@ -98,6 +98,8 @@ export interface ManualDiscount {
   reason?: string | null;
   amount_cents?: number;
   pct_bp?: number;
+  /** Discount coming from a promo / referral / reward code. */
+  promoCodeId?: string | null;
 }
 export interface AppliedDiscount {
   promotionId: string | null;
@@ -107,6 +109,7 @@ export interface AppliedDiscount {
   reason?: string | null;
   /** For manual discounts: index in the manual list (to remove exactly this one). */
   manualIndex?: number;
+  promoCodeId?: string | null; pct_bp?: number | null;
   /** How many times the offer applies: pack sets, or number of discounted items for a targeted offer. */
   count?: number;
 }
@@ -262,7 +265,7 @@ export function computeCart(
 
   manual.forEach((m, manualIndex) => {
     const amt = m.pct_bp != null ? pctOf(remaining, m.pct_bp) : m.amount_cents ?? 0;
-    push({ promotionId: null, kind: 'manual', label: m.label || 'Remise exceptionnelle', amount_cents: amt, reason: m.reason ?? null, manualIndex });
+    push({ promotionId: null, kind: 'manual', label: m.label || 'Remise exceptionnelle', amount_cents: amt, reason: m.reason ?? null, manualIndex, promoCodeId: m.promoCodeId ?? null, pct_bp: m.pct_bp ?? null });
   });
 
   const discount = subtotal - remaining;

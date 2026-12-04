@@ -66,7 +66,7 @@ export async function loadCart(orderId: string, repriceDraft = true): Promise<Ca
     'SELECT * FROM order_compositions WHERE order_id=? ORDER BY sort', [orderId]);
   const items = await sel<{ id: string; composition_id: string | null; variant_id: string | null; product_id: string | null; category: string; product_name: string; variant_name: string | null; qty: number; unit_price_cents: number; unit_cost_cents: number; parent_item_id: string | null; photos: string | null; photo_session_id: string | null; ppu: number | null; orientation: string | null }>(
     'SELECT i.*, (SELECT photos_per_unit FROM products p WHERE p.id=i.product_id) ppu FROM order_items i WHERE i.order_id=? ORDER BY i.sort', [orderId]);
-  const disc = await sel<{ label: string; amount_cents: number; reason: string | null }>("SELECT * FROM order_discounts WHERE order_id=? AND kind='manual'", [orderId]);
+  const disc = await sel<{ label: string; amount_cents: number; reason: string | null; pct_bp: number | null; promo_code_id: string | null }>("SELECT * FROM order_discounts WHERE order_id=? AND kind='manual' ORDER BY rowid", [orderId]);
   const cart: Cart = {
     orderId: o.id, number: o.number, status: o.status, sessionId: o.session_id, familyId: o.family_id, registrationId: o.registration_id,
     compositions: comps.map((c) => ({ key: c.id, styleId: c.style_id, styleName: c.style_name, irisCount: c.iris_count, feeCents: c.fee_cents,
@@ -75,7 +75,7 @@ export async function loadCart(orderId: string, repriceDraft = true): Promise<Ca
       variantName: i.variant_name, compositionKey: i.composition_id, parentKey: i.parent_item_id, qty: i.qty, unitPriceCents: i.unit_price_cents, unitCostCents: i.unit_cost_cents,
       photos: i.photos ? JSON.parse(i.photos) : null, photoSessionId: i.photo_session_id, photosPerUnit: i.ppu,
       printOrientation: (i.orientation as 'vertical' | 'horizontal' | null) ?? null })),
-    manual: disc.map((d) => ({ label: d.label, amount_cents: d.amount_cents, reason: d.reason })),
+    manual: disc.map((d) => ({ label: d.label, reason: d.reason, promoCodeId: d.promo_code_id, ...(d.pct_bp ? { pct_bp: d.pct_bp } : { amount_cents: d.amount_cents }) })),
     notes: o.notes ?? '', desiredDelivery: o.desired_delivery, paymentPlan: o.payment_plan ? JSON.parse(o.payment_plan) : null,
   };
   if (repriceDraft && o.status === 'brouillon') {
@@ -153,7 +153,7 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
   }));
   stmts.push({ sql: 'DELETE FROM order_discounts WHERE order_id=?', params: [id] });
   for (const d of t.discounts)
-    stmts.push(insertStmt('order_discounts', { id: uid(), order_id: id, promotion_id: d.promotionId, kind: d.kind, label: d.kind === 'auto' ? discountLabel(d) : d.label, amount_cents: d.amount_cents, reason: d.reason ?? null, created_at: now }));
+    stmts.push(insertStmt('order_discounts', { id: uid(), order_id: id, promotion_id: d.promotionId, kind: d.kind, label: d.kind === 'auto' ? discountLabel(d) : d.label, amount_cents: d.amount_cents, reason: d.reason ?? null, promo_code_id: d.promoCodeId ?? null, pct_bp: d.kind === 'manual' ? d.pct_bp ?? null : null, created_at: now }));
 
   if (head.status === 'validee') {
     for (const c of cart.compositions)
@@ -164,6 +164,9 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
       stmts.push({ sql: "UPDATE session_registrations SET appt_status='termine', updated_at=? WHERE id=? AND appt_status IN ('a_venir','present','en_cours')", params: [now, cart.registrationId] });
   }
   if (!prev || prev.status !== head.status) stmts.push(auditStmt('order', id, head.status === 'validee' ? 'validate' : 'save_draft', { total: t.total_cents }));
+  // promo / referral codes: checked again at validation; the sponsor's reward is created when the referred family's order is validated
+  if (head.status === 'validee' && cart.manual.some((m) => m.promoCodeId))
+    stmts.push(...(await (await import('./promoCodes')).validationStmts({ ...cart, orderId: id }, t.subtotal_cents)));
   await batch(stmts);
   return { id, number };
 }
@@ -172,6 +175,7 @@ export async function cancelOrder(id: string, reason: string) {
   await batch([
     ...(await (await import('./invoices')).creditNoteStmts(id, `Annulation de la commande : ${reason}`)),
     { sql: "UPDATE orders SET status='annulee', cancelled_at=?, updated_at=? WHERE id=?", params: [nowIso(), nowIso(), id] },
+    ...(await import('./promoCodes')).dropRewardStmts(id),
     auditStmt('order', id, 'cancel', { reason }),
   ]);
 }
@@ -194,6 +198,7 @@ export async function deleteOrder(id: string, reason?: string | null) {
   await batch([
     ...(await (await import('./invoices')).creditNoteStmts(id, `Suppression de la commande${reason ? ' : ' + reason : ''}`)),
     ...(await (await import('./compta')).archiveReceiptsStmts(id)),
+    ...(await import('./promoCodes')).dropRewardStmts(id),
     { sql: 'DELETE FROM orders WHERE id=?', params: [id] },
     auditStmt('order', id, 'delete_order', { reason: reason ?? null, order: o, cart, payments }),
   ]);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Ticket, Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, Select, useAsync, useConfirm, useDebounced, cx } from '../components/ui';
 import { ApptStatusPicker, OrderBadge } from '../components/badges';
 import type { ApptStatus } from '../services/registrations';
@@ -16,6 +16,7 @@ import { FamilyFlags, useFamilyFlags } from '../components/FamilyFlags';
 import { listTags, setFamilyTags } from '../services/flags';
 import { ClientBrochureButton } from '../components/ClientBrochure';
 import { Tags } from 'lucide-react';
+import { ensureReferralCode, familyReferral, valueLabel } from '../services/promoCodes';
 
 export default function Clients() {
   const [q, setQ] = useState('');
@@ -24,7 +25,8 @@ export default function Clients() {
   const flags = useFamilyFlags(undefined, list.data);
   const [tagFilter, setTagFilter] = useState('');
   const tags = useAsync(() => listTags(), []);
-  const [open, setOpen] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(params.get('f'));
   const [create, setCreate] = useState(false);
   const [dups, setDups] = useState(false);
   return (
@@ -94,6 +96,7 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
             <div className="divide-y divide-ink-700/50">{f.orders.map((o) => <button key={o.id} onClick={() => nav(`/commandes/${o.id}`)} className="flex w-full items-center justify-between px-5 py-2.5 text-left text-[13px] hover:bg-ink-800"><span className="font-mono">{o.number} <span className="font-sans text-mist-400">· {o.session_name}</span></span><span className="flex items-center gap-2"><OrderBadge s={o.status as 'validee'} /><span className="tabular">{eur(o.total_cents)}</span></span></button>)}
               {!f.orders.length && <div className="px-5 py-3 text-[13px] text-mist-400">Aucune commande.</div>}</div>
           </Card>
+          <ReferralCard familyId={id} />
         </div>
       )}
       <FamilyForm open={edit} familyId={id} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); d.reload(); onChanged(); }} />
@@ -144,5 +147,33 @@ function FamilyTagsEditor({ familyId, onChanged }: { familyId: string; onChanged
         <button type="button" className="text-[12px] text-gold-300 hover:underline" onClick={() => nav('/parametres?tab=clients')}>Gérer les libellés…</button>
       </div>
     </div>
+  );
+}
+
+/** Referral: own code (created on demand), sponsor, referred families, rewards. */
+function ReferralCard({ familyId }: { familyId: string }) {
+  const nav = useNavigate();
+  const r = useAsync(() => familyReferral(familyId), [familyId]);
+  const d = r.data;
+  const copyCode = (c: string) => act(() => navigator.clipboard.writeText(c), `Code ${c} copié`);
+  return (
+    <Card>
+      <CardHeader title="Parrainage" subtitle={d?.sponsor ? `Parrainée par la famille ${d.sponsor.name}` : 'Code à donner à la famille : ses amis ont une remise, elle reçoit une récompense.'}
+        actions={d && (d.code
+          ? <Button size="sm" variant="subtle" icon={<Copy className="size-3.5" />} onClick={() => copyCode(d.code!.code)}><span className="font-mono tracking-wider">{d.code.code}</span></Button>
+          : <Button size="sm" variant="subtle" icon={<Ticket className="size-3.5" />} onClick={() => act(() => ensureReferralCode(familyId), 'Code de parrainage créé').then(r.reload)}>Créer son code de parrainage</Button>)} />
+      {d && (d.referred.length > 0 || d.rewards.length > 0) && (
+        <div className="space-y-1.5 px-5 py-3 text-[13px]">
+          {d.referred.map((x) => <div key={x.family_id} className="flex justify-between"><span>Filleul : {x.family}</span><span className="text-mist-400">{x.order_number ? `commande ${x.order_number}${x.date ? ` du ${fmtDate(x.date)}` : ''}` : 'pas encore de commande'}</span></div>)}
+          {d.rewards.map((x) => (
+            <div key={x.id} className="flex items-center justify-between">
+              <span>Récompense <span className="font-mono">{x.code}</span> · − {valueLabel(x)}{x.source_family ? ` (grâce à ${x.source_family})` : ''}</span>
+              {x.used ? <Badge>Utilisée</Badge> : !x.active ? <Badge>Retirée</Badge> : x.ends_at && x.ends_at < todayIso() ? <Badge tone="red">Expirée</Badge> : <Badge tone="green">Disponible{x.ends_at ? ` jusqu’au ${fmtDate(x.ends_at)}` : ''}</Badge>}
+            </div>
+          ))}
+          <button className="text-[12px] text-gold-300 hover:underline" onClick={() => nav('/codes-promo')}>Règles du parrainage…</button>
+        </div>
+      )}
+    </Card>
   );
 }

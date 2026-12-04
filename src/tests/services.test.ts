@@ -1923,3 +1923,78 @@ describe('bilan de séance', () => {
     expect(txt).toContain('Bilan de s');
   });
 });
+
+describe('codes promo et parrainage', () => {
+  it('code promo : conditions, une fois par famille, maximum, univers', async () => {
+    const PC = await import('../services/promoCodes');
+    const x = await setupSale();
+    const line = { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 };
+    await expect(PC.savePromoCode({ code: 'n', label: null, pct_bp: 1000, amount_cents: null, min_cents: 0, starts_at: null, ends_at: null, max_uses: null, once_per_family: 1, universe_id: null, notes: null })).rejects.toThrow('3 caractères');
+    const id = await PC.savePromoCode({ code: ' noël 26 ', label: 'Noël', pct_bp: 1000, amount_cents: null, min_cents: 10000, starts_at: '2026-11-01', ends_at: '2026-12-31', max_uses: 2, once_per_family: 1, universe_id: null, notes: null });
+    expect((await PC.getPromoCode(id))!.code).toBe('NOEL26');
+    const ctx = { familyId: x.reg.family_id, orderId: null, sessionId: x.sid, subtotalCents: 18900, manual: [], today: '2026-12-04' };
+    expect(await PC.checkCode('nope', ctx)).toEqual({ ok: false, error: 'Code inconnu.' });
+    expect(await PC.checkCode('noel26', { ...ctx, subtotalCents: 5000 })).toMatchObject({ ok: false });
+    expect(await PC.checkCode('noel26', { ...ctx, today: '2027-01-02' })).toMatchObject({ ok: false, error: expect.stringContaining('expiré') });
+    const ok = await PC.checkCode('Noel26', ctx);
+    if (!ok.ok) throw new Error(ok.error);
+    expect(ok.discount).toMatchObject({ pct_bp: 1000, promoCodeId: id, label: 'Noël — NOEL26 (− 10 %)' });
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [line], manual: [ok.discount] }, 'validee');
+    const d = await getOrderDetail(o.id);
+    expect(d!.order.total_cents).toBe(18900 - 1890);
+    expect(d!.cart.manual[0]).toMatchObject({ pct_bp: 1000, promoCodeId: id }); // % kept on reload
+    expect(await PC.checkCode('NOEL26', ctx)).toMatchObject({ ok: false, error: 'Cette famille a déjà utilisé ce code.' });
+    expect(await PC.checkCode('NOEL26', { ...ctx, orderId: o.id })).toMatchObject({ ok: true }); // the same order (correction)
+    expect((await PC.listPromoCodes('promo'))[0]).toMatchObject({ uses: 1, discount_cents: 1890, sales_cents: 17010 });
+    await expect(PC.deletePromoCode(id)).rejects.toThrow('désactivez');
+    await PC.setPromoActive(id, false);
+    expect(await PC.checkCode('NOEL26', { ...ctx, familyId: 'autre' })).toMatchObject({ ok: false, error: 'Ce code n’est plus actif.' });
+  });
+
+  it('parrainage : remise au filleul, récompense au parrain, usage unique, annulation', async () => {
+    const PC = await import('../services/promoCodes');
+    const { addRegistration } = await import('../services/registrations');
+    const x = await setupSale();
+    const sponsor = x.reg.family_id;
+    const ref = await PC.ensureReferralCode(sponsor);
+    expect((await PC.ensureReferralCode(sponsor)).id).toBe(ref.id);
+    const r2 = await addRegistration(x.sid, { input: { name: 'Filleul', contact_first_name: 'Zoé' } });
+    const line = () => ({ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 });
+    const ctx = { familyId: r2.familyId, orderId: null, sessionId: x.sid, subtotalCents: 18900, manual: [] };
+    expect(await PC.checkCode(ref.code, { ...ctx, familyId: sponsor })).toMatchObject({ ok: false, error: expect.stringContaining('propre code') });
+    const ok = await PC.checkCode(ref.code, ctx);
+    if (!ok.ok) throw new Error(ok.error);
+    expect(ok.discount.pct_bp).toBe(1000); // default: 10 % for the referred family
+    const o = await saveCart({ ...emptyCart(x.sid, r2.familyId, r2.id), items: [line()], manual: [ok.discount] }, 'validee');
+    let fr = await PC.familyReferral(sponsor);
+    expect(fr.referred.map((r) => r.family)).toEqual(['Filleul']);
+    expect(fr.rewards).toHaveLength(1);
+    const reward = fr.rewards[0];
+    expect(reward).toMatchObject({ amount_cents: 1500, max_uses: 1, source_order_id: o.id, used: 0 });
+    expect((await PC.familyReferral(r2.familyId)).sponsor?.id).toBe(sponsor);
+    // second order of the referred family: no more referral, no second reward
+    expect(await PC.checkCode(ref.code, { ...ctx, orderId: 'x' })).toMatchObject({ ok: false });
+    // the reward is for the sponsor only, once
+    expect(await PC.checkCode(reward.code, ctx)).toMatchObject({ ok: false, error: expect.stringContaining('réservée') });
+    expect((await PC.availableRewards(sponsor)).map((r) => r.id)).toEqual([reward.id]);
+    const rw = await PC.checkCode(reward.code, { ...ctx, familyId: sponsor });
+    if (!rw.ok) throw new Error(rw.error);
+    await saveCart({ ...emptyCart(x.sid, sponsor, x.reg.id), items: [line()], manual: [rw.discount] }, 'validee');
+    expect(await PC.availableRewards(sponsor)).toEqual([]);
+    expect(await PC.checkCode(reward.code, { ...ctx, familyId: sponsor })).toMatchObject({ ok: false, error: 'Cette récompense a déjà été utilisée.' });
+    // a draft holding a used reward cannot be validated
+    const draft = await saveCart({ ...emptyCart(x.sid, sponsor, x.reg.id), items: [line()], manual: [rw.discount] }, 'brouillon');
+    await expect(saveCart({ ...(await (await import('../services/orders')).loadCart(draft.id)) }, 'validee')).rejects.toThrow('déjà été utilisée');
+    // cancelling the referred family's order withdraws an unused reward
+    const r3 = await addRegistration(x.sid, { input: { name: 'Filleul deux' } });
+    const ok3 = await PC.checkCode(ref.code, { ...ctx, familyId: r3.familyId });
+    if (!ok3.ok) throw new Error(ok3.error);
+    const o3 = await saveCart({ ...emptyCart(x.sid, r3.familyId, r3.id), items: [line()], manual: [ok3.discount] }, 'validee');
+    expect(await PC.availableRewards(sponsor)).toHaveLength(1);
+    await cancelOrder(o3.id, 'test');
+    expect(await PC.availableRewards(sponsor)).toEqual([]);
+    fr = await PC.familyReferral(sponsor);
+    expect(fr.referred).toHaveLength(2);
+    expect((await PC.sponsorsOverview())[0]).toMatchObject({ family_id: sponsor, referred: 2, rewards: 2, rewards_used: 1 });
+  });
+});

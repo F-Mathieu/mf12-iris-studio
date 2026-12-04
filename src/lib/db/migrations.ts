@@ -496,6 +496,24 @@ ALTER TABLE session_registrations ADD COLUMN reminder_via TEXT;
   /* 37 — durée de validité du lien de livraison (jours, saisie libre ; vide = pas d’alerte d’expiration). */ `
 ALTER TABLE orders ADD COLUMN delivery_link_days INTEGER;
 `,
+  /* 38 — codes promo et parrainage : code promo (remise % ou €, conditions), code de parrainage d’une famille (remise au filleul),
+        récompense du parrain (code à usage unique créé à la validation de la commande du filleul). */ `
+CREATE TABLE promo_codes (
+  id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind TEXT NOT NULL CHECK (kind IN ('promo','parrainage','recompense')),
+  label TEXT, pct_bp INTEGER, amount_cents INTEGER, min_cents INTEGER NOT NULL DEFAULT 0,
+  starts_at TEXT, ends_at TEXT, max_uses INTEGER, once_per_family INTEGER NOT NULL DEFAULT 1,
+  universe_id TEXT REFERENCES universes(id) ON DELETE SET NULL,
+  family_id TEXT REFERENCES families(id) ON DELETE CASCADE,
+  source_order_id TEXT REFERENCES orders(id) ON DELETE SET NULL,
+  active INTEGER NOT NULL DEFAULT 1, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_promo_family ON promo_codes(family_id);
+ALTER TABLE order_discounts ADD COLUMN promo_code_id TEXT REFERENCES promo_codes(id) ON DELETE SET NULL;
+ALTER TABLE order_discounts ADD COLUMN pct_bp INTEGER;
+CREATE INDEX idx_od_promo ON order_discounts(promo_code_id);
+ALTER TABLE families ADD COLUMN referred_by TEXT REFERENCES families(id) ON DELETE SET NULL;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

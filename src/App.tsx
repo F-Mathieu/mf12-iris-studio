@@ -14,6 +14,7 @@ const Clients = lazy(() => import('./pages/Clients'));
 const Orders = lazy(() => import('./pages/Orders'));
 const OrderDetail = lazy(() => import('./pages/OrderDetail'));
 const GiftCards = lazy(() => import('./pages/GiftCards'));
+const PromoCodes = lazy(() => import('./pages/PromoCodes'));
 const Production = lazy(() => import('./pages/Production'));
 const Catalog = lazy(() => import('./pages/Catalog'));
 const Templates = lazy(() => import('./pages/Templates'));
@@ -47,6 +48,7 @@ function Shell() {
             <Route path="/commandes" element={<Orders />} />
             <Route path="/commandes/:id" element={<OrderDetail />} />
             <Route path="/bons-cadeaux" element={<GiftCards />} />
+            <Route path="/codes-promo" element={<PromoCodes />} />
             <Route path="/vente/:sessionId/:registrationId" element={<Sale />} />
             <Route path="/vente/commande/:orderId" element={<Sale />} />
             <Route path="/postproduction" element={<Production />} />

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parsePrintFrame } from '../services/onelab';
-import { ArrowDown, ArrowUp, BadgePercent, BookOpenText, Images, CalendarClock, Check, Eye, Gift, ImageOff, Minus, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { Ticket, ArrowDown, ArrowUp, BadgePercent, BookOpenText, Images, CalendarClock, Check, Eye, Gift, ImageOff, Minus, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge, Button, Field, IconButton, Input, Loading, Modal, MoneyInput, Select, Stepper, Textarea, useAsync, useConfirm, cx } from './ui';
 import { Lightbox, type LightItem } from './Lightbox';
@@ -24,6 +24,7 @@ import { PhotoGallery } from './PhotoGallery';
 import { PhotoPicker } from './PhotoPicker';
 import { listPhotos, setRating } from '../services/photos';
 import { fmtPhoto, photosMissing } from '../lib/photos';
+import { PromoCodeDialog } from './PromoCodeDialog';
 
 type Mode = 'admin' | 'client';
 type LeftTab = 'photos' | 'creations' | 'numerique' | 'impression' | 'option';
@@ -68,6 +69,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
   const [light, setLight] = useState<{ items: LightItem[]; i: number; note?: string | null } | null>(null);
   const [catalogFor, setCatalogFor] = useState<{ id: string; page: number; title: string } | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
   /** Free digital-files line being created ('new') or edited (item key). */
   const [filesFor, setFilesFor] = useState<string | null>(null);
   const [pinFor, setPinFor] = useState<'discount' | 'validate' | null>(null);
@@ -421,6 +423,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
             <div className="mt-2 flex flex-wrap gap-2">
               <Button size="sm" variant="subtle" icon={<BadgePercent className="size-3.5" />}
                 onClick={() => (mode === 'client' ? setPinFor('discount') : setManualOpen(true))}>Remise commerciale</Button>
+              <Button size="sm" variant="subtle" icon={<Ticket className="size-3.5" />} onClick={() => setCodeOpen(true)}>Code promo</Button>
               <Button size="sm" variant="subtle" icon={<CalendarClock className="size-3.5" />} onClick={() => setPlanOpen(true)}>
                 {cart.paymentPlan && cart.paymentPlan.count > 1 ? `Paiement en ${cart.paymentPlan.count} fois` : 'Payer en plusieurs fois'}</Button>
             </div>
@@ -496,6 +499,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
           if (pinFor === 'discount') setManualOpen(true); else setTimeout(() => save('validee'), 0);
           return true;
         }} />}
+      {codeOpen && <PromoCodeDialog cart={cart} subtotal={totals.subtotal_cents} onClose={() => setCodeOpen(false)} onAdd={(m) => { update((c) => ({ ...c, manual: [...c.manual, m] })); setCodeOpen(false); }} />}
       {manualOpen && <ManualDiscountDialog subtotal={totals.total_cents} onClose={() => setManualOpen(false)} onAdd={(m) => { update((c) => ({ ...c, manual: [...c.manual, m] })); setManualOpen(false); }} />}
     </div>
   );
