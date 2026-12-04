@@ -1855,3 +1855,71 @@ describe('relance des anciens clients', () => {
     expect((await I.pastClients(n25, {}, '2026-12-03')).find((r) => r.family === 'Durand')?.invited_at ?? null).toBeNull(); // per target session
   });
 });
+
+describe('suivi des livraisons', () => {
+  it('commandes à livrer, validité du lien saisie, alerte d’expiration, e-mail du lien', async () => {
+    const DL = await import('../services/deliveries');
+    const { requiredActions } = await import('../services/actions');
+    const { setDelivery } = await import('../services/orders');
+    const x = await setupSale();
+    await run("UPDATE families SET contact_first_name='Léa', email='lea@example.test' WHERE id=?", [x.reg.family_id]);
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 }] }, 'validee');
+    await run('UPDATE orders SET validated_at=? WHERE id=?', ['2026-11-01T10:00:00.000Z', o.id]);
+    let p = await DL.pendingDeliveries('2026-11-21');
+    expect(p.find((r) => r.order_id === o.id)).toMatchObject({ days: 20, paid: false, first: 'Léa' });
+    await addPayment(o.id, { amount_cents: 18900, method: 'carte', paid_at: '2026-11-02' });
+    expect((await DL.pendingDeliveries('2026-11-21')).find((r) => r.order_id === o.id)?.paid).toBe(true);
+    // sent with a link valid 7 days (WeTransfer, TransferNow… : the user enters the duration)
+    expect(await DL.defaultLinkDays()).toBeNull();
+    await run("INSERT INTO settings (key, value) VALUES ('delivery_link_days', '7') ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    expect(await DL.defaultLinkDays()).toBe(7);
+    await setDelivery(o.id, 'https://we.tl/t-abc', '2026-11-20', 7);
+    p = await DL.pendingDeliveries('2026-11-21');
+    expect(p.find((r) => r.order_id === o.id)).toBeUndefined();
+    expect(DL.linkExpiry('2026-11-20', 7)).toBe('2026-11-27');
+    expect(await DL.sentLinks('2026-11-21')).toEqual([]); // 6 days left: not yet
+    let l = (await DL.sentLinks('2026-11-25')).find((r) => r.order_id === o.id)!;
+    expect(l).toMatchObject({ state: 'bientot', days_left: 2, expires_at: '2026-11-27' });
+    expect((await requiredActions('2026-11-25')).list.some((a) => a.key === `lien:${o.id}:2026-11-27`)).toBe(true);
+    const txt = await DL.deliveryMailText(l);
+    expect(txt).toContain('Bonjour Léa,');
+    expect(txt).toContain('https://we.tl/t-abc');
+    expect(txt).toContain('jusqu’au 27 novembre 2026');
+    await DL.noteResend(o.id, 'sms');
+    l = (await DL.sentLinks('2026-11-25')).find((r) => r.order_id === o.id)!;
+    expect(l.resent_at).toBeTruthy();
+    expect((await requiredActions('2026-11-25')).list.some((a) => a.kind === 'lien')).toBe(false); // client already told
+    expect((await DL.sentLinks('2026-11-30')).find((r) => r.order_id === o.id)?.state).toBe('expire');
+    // no duration entered: no alert, and the expiry line disappears from the e-mail
+    await setDelivery(o.id, 'https://we.tl/t-abc', '2026-11-20', null);
+    expect(await DL.sentLinks('2026-11-30')).toEqual([]);
+    l = (await DL.sentLinks('2026-11-30', true)).find((r) => r.order_id === o.id)!;
+    expect(l.state).toBe('inconnu');
+    expect(await DL.deliveryMailText(l)).not.toContain('valable');
+  });
+});
+
+describe('bilan de séance', () => {
+  it('fréquentation, taux de commande, panier moyen, meilleures ventes, coûts et marge ; PDF', async () => {
+    const BR = await import('../services/sessionReport');
+    const { addExpense } = await import('../services/finance');
+    const x = await setupSale();
+    await run("UPDATE session_registrations SET appt_status='termine' WHERE id=?", [x.reg.id]);
+    const fam2 = await one<{ id: string }>("SELECT id FROM families WHERE id<>? LIMIT 1", [x.reg.family_id]);
+    const { addRegistration } = await import('../services/registrations');
+    if (fam2) { await addRegistration(x.sid, { id: fam2.id }); await run("UPDATE session_registrations SET appt_status='absent' WHERE session_id=? AND family_id=?", [x.sid, fam2.id]); }
+    await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 2, unitPriceCents: 18900, unitCostCents: 6000 }] }, 'validee');
+    await addExpense({ session_id: x.sid, category: 'location', label: 'Salle', amount_cents: 5000, date: '2026-11-30' });
+    const r = await BR.sessionReport(x.sid);
+    expect(r).toMatchObject({ present: 1, buyers: 1, orderRate: 1, avgBasket: 37800 });
+    expect(r.absent).toBe(fam2 ? 1 : 0);
+    expect(r.products[0]).toMatchObject({ name: 'Acrylique — 40 × 40 cm', qty: 2, sales_cents: 37800, orders: 1 });
+    expect(r.categories[0]).toMatchObject({ category: 'impression', qty: 2 });
+    expect(r.expenses).toEqual([{ label: 'Location', amount_cents: 5000 }]);
+    expect(r.profit.margin_cents).toBe(37800 - 12000);
+    const { pdf } = await BR.sessionReportPdfOf(x.sid, '2026-12-04');
+    const txt = new TextDecoder('latin1').decode(pdf);
+    expect(txt.startsWith('%PDF')).toBe(true);
+    expect(txt).toContain('Bilan de s');
+  });
+});

@@ -189,7 +189,7 @@ function MoneyCard({ data, onCompta, onOrders }: { data: { year: Awaited<ReturnT
 }
 
 const KIND_TONE: Record<RequiredAction['kind'], 'red' | 'amber' | 'blue' | 'violet' | 'neutral' | 'gold'> = {
-  urgent: 'red', sauvegarde: 'red', livraison: 'amber', brouillon: 'gold', fournisseur: 'blue', seance: 'violet',
+  urgent: 'red', sauvegarde: 'red', livraison: 'amber', lien: 'amber', brouillon: 'gold', fournisseur: 'blue', seance: 'violet',
 };
 
 /** « Actions requises » : what has been waiting too long for you (delays in Paramètres), most urgent first. */

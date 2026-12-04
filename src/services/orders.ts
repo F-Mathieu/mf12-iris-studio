@@ -244,8 +244,9 @@ export async function setItemOrientation(orderItemId: string, orientation: 'vert
 }
 
 /** Delivery of the files: TransferNow (or Pic-Time) link and date sent. */
-export const setDelivery = (orderId: string, link: string | null, deliveredAt: string | null) =>
-  batch([{ sql: 'UPDATE orders SET delivery_link=?, delivered_at=? WHERE id=?', params: [link?.trim() || null, deliveredAt, orderId] }, auditStmt('order', orderId, 'delivery', { link, deliveredAt })]);
+export const setDelivery = (orderId: string, link: string | null, deliveredAt: string | null, linkDays: number | null = null) =>
+  batch([{ sql: 'UPDATE orders SET delivery_link=?, delivered_at=?, delivery_link_days=? WHERE id=?', params: [link?.trim() || null, deliveredAt, linkDays && linkDays > 0 ? Math.round(linkDays) : null, orderId] },
+    auditStmt('order', orderId, 'delivery', { link, deliveredAt, linkDays })]);
 
 export async function duplicateOrder(id: string): Promise<string> {
   const c = await loadCart(id, false);
@@ -268,7 +269,7 @@ export interface Payment { id: string; order_id: string; amount_cents: number; m
 /** « Bon cadeau » for a payment made with a gift card, otherwise the method. */
 export const paymentLabel = (p: { method: PaymentMethod; gift_card_id?: string | null }) => (p.gift_card_id ? 'Bon cadeau' : PAYMENT_METHODS[p.method] ?? p.method);
 export async function getOrderDetail(id: string) {
-  const o = await one<OrderRow & { internal_notes: string | null; delivery_link: string | null; delivered_at: string | null; notes: string | null; desired_delivery: string | null; payment_note: string | null; registration_id: string | null; cancelled_at: string | null; cost_estimate_cents: number; supplier_cost_cents: number | null; supplier_cost_date: string | null; supplier_cost_note: string | null; family_phone: string | null; family_email: string | null; contact_first_name: string | null; session_date: string | null }>(
+  const o = await one<OrderRow & { internal_notes: string | null; delivery_link: string | null; delivered_at: string | null; delivery_link_days: number | null; notes: string | null; desired_delivery: string | null; payment_note: string | null; registration_id: string | null; cancelled_at: string | null; cost_estimate_cents: number; supplier_cost_cents: number | null; supplier_cost_date: string | null; supplier_cost_note: string | null; family_phone: string | null; family_email: string | null; contact_first_name: string | null; session_date: string | null }>(
     `SELECT o.*, s.name session_name, s.date session_date, f.name family_name, f.phone family_phone, f.email family_email, f.contact_first_name,
        COALESCE((SELECT sum(amount_cents) FROM payments pa WHERE pa.order_id=o.id),0) paid_cents, 0 items_count
      FROM orders o JOIN sessions s ON s.id=o.session_id JOIN families f ON f.id=o.family_id WHERE o.id=?`, [id]);

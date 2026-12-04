@@ -493,6 +493,9 @@ CREATE INDEX idx_payments_gift ON payments(gift_card_id);
 ALTER TABLE session_registrations ADD COLUMN reminder_at TEXT;
 ALTER TABLE session_registrations ADD COLUMN reminder_via TEXT;
 `,
+  /* 37 — durée de validité du lien de livraison (jours, saisie libre ; vide = pas d’alerte d’expiration). */ `
+ALTER TABLE orders ADD COLUMN delivery_link_days INTEGER;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

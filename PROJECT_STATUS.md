@@ -35,6 +35,9 @@
 
 - Prestations déjà signées (`services/prestations.ts`, `PrestationDialog`, Commandes) : séance à une famille + commande validée à lignes libres (category 'prestation'), acomptes datés, date de signature (validated_at), suivi coché, livrée ou à venir. Numérotation des factures continuée après les factures externes (`invoice_external_last_{année}`). Testé : unitaires + aperçu.
 
+- **Suivi des livraisons** (`services/deliveries.ts`, `components/Deliveries.tsx`, bouton « Livraisons » de Postproduction ; migration 37 `orders.delivery_link_days`) : commandes validées non livrées (délai, tâches, payée / reste dû) ; liens envoyés avec durée de validité saisie en jours (réglage `delivery_link_days` prérempli, vide = pas d’alerte ; aucune règle propre à un service), alerte `delivery_link_warn` jours avant (3 par défaut), action « Lien qui expire » au tableau de bord tant que le client n’a pas été prévenu ; e-mail du lien (`delivery_mail`, ligne d’expiration retirée si durée inconnue), SMS / appel notés (audit `renvoi_lien`). Testé (vitest) et vérifié (Playwright).
+- **Bilan de séance PDF** (`services/sessionReport.ts`, `lib/sessionReport.ts`, bouton « Bilan PDF » en tête de séance) : document interne — inscrits, présents, absents, taux de commande (familles clientes / présentes), panier moyen, produits les plus vendus, répartition par catégorie et créations, coûts fournisseurs, frais, marge, cotisations, résultat net, encaissé / reste. Chiffres de `profitability()`. Testé (vitest) et rendu vérifié.
+
 ## Tests exécutés
 - `npm test` : 23 tests (calculs monétaires, marges, promotions, CSV, séances, import/réimport, commandes, paiements, historique des prix, PDF sans données internes).
 - `cargo test` : sauvegarde en ligne / restauration / intégrité.

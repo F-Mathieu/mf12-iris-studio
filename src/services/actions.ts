@@ -7,11 +7,11 @@ import { getSettings, sel, setSetting } from './base';
 import { addDays } from '../lib/compta';
 import { todayIso } from '../lib/ids';
 
-export type ActionKind = 'brouillon' | 'livraison' | 'urgent' | 'fournisseur' | 'seance' | 'sauvegarde';
+export type ActionKind = 'brouillon' | 'livraison' | 'lien' | 'urgent' | 'fournisseur' | 'seance' | 'sauvegarde';
 export interface RequiredAction { key: string; kind: ActionKind; title: string; detail: string | null; since: string; days: number; late: boolean; link: string | null }
 
 export const ACTION_KIND_LABEL: Record<ActionKind, string> = {
-  urgent: 'Tâche urgente', livraison: 'À livrer', brouillon: 'Panier non validé', fournisseur: 'Commande fournisseur', seance: 'Séance sans suite', sauvegarde: 'Sauvegarde',
+  urgent: 'Tâche urgente', livraison: 'À livrer', lien: 'Lien qui expire', brouillon: 'Panier non validé', fournisseur: 'Commande fournisseur', seance: 'Séance sans suite', sauvegarde: 'Sauvegarde',
 };
 
 /** Delays (days) and their settings keys. */
@@ -51,6 +51,12 @@ export async function requiredActions(today = todayIso()): Promise<{ list: Requi
      FROM orders o JOIN families f ON f.id=o.family_id
      WHERE o.status='validee' AND o.delivered_at IS NULL AND substr(o.validated_at,1,10) <= ? AND ${notWedding}`, [addDays(today, -d('livraison'))]))
     if (o.open > 0) push({ key: `livraison:${o.id}`, kind: 'livraison', title: `${o.family} — commande ${o.number} pas encore livrée`, detail: `${o.open} tâche(s) en cours`, since: o.validated_at, link: `/commandes/${o.id}` }, d('livraison'));
+
+  // download links sent to clients that expire soon (validity entered on the order)
+  const { sentLinks } = await import('./deliveries');
+  for (const l of (await sentLinks(today)).filter((x) => x.state === 'bientot' && !x.resent_at))
+    out.push({ key: `lien:${l.order_id}:${l.expires_at}`, kind: 'lien', title: `${l.family} — lien de téléchargement ${l.days_left === 0 ? 'expire aujourd’hui' : `expire dans ${l.days_left} j`}`,
+      detail: `Commande ${l.number} · rappelez au client de télécharger ses fichiers (Postproduction → Livraisons)`, since: l.delivered_at, days: daysBetween(l.delivered_at, today), late: (l.days_left ?? 0) <= 1, link: `/commandes/${l.order_id}` });
 
   // tasks marked « Urgent » in postproduction
   for (const t of await sel<{ id: string; order_id: string; family: string; what: string | null; updated_at: string }>(

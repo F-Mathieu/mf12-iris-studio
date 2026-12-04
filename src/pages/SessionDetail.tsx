@@ -49,7 +49,9 @@ export default function SessionDetail() {
           {session.location && <span className="flex items-center gap-1.5"><MapPin className="size-3.5" />{session.location}</span>}
           {session.organizer && <span className="flex items-center gap-1.5"><User className="size-3.5" />{session.organizer}</span>}
           <span className="flex items-center gap-1.5"><Tags className="size-3.5" />{session.price_list_name ?? 'Aucune grille'}</span></div>}
-        actions={<Button variant="gold" icon={<MonitorPlay className="size-4" />} onClick={() => setPresent(true)}>Présentation client</Button>} />
+        actions={<><Button variant="outline" icon={<FileDown className="size-4" />} title="Document interne : inscrits, présents, taux de commande, panier moyen, meilleures ventes, coûts et marge"
+          onClick={() => act(async () => { const { sessionReportPdfOf } = await import('../services/sessionReport'); const b = await sessionReportPdfOf(id); return saveFile(`bilan-${slug(session.name)}.pdf`, b.pdf, PDF_FILTER); }, 'Bilan enregistré')}>Bilan PDF</Button>
+          <Button variant="gold" icon={<MonitorPlay className="size-4" />} onClick={() => setPresent(true)}>Présentation client</Button></>} />
       <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[
         { id: 'general', label: 'Vue générale' }, { id: 'inscrits', label: 'Inscrits', count: regs.data?.length }, { id: 'photos', label: 'Photos' }, { id: 'planning', label: 'Planning' },
         { id: 'commandes', label: 'Commandes', count: kpi.data?.orders }, { id: 'production', label: 'Postproduction' }, { id: 'finances', label: 'Finances' }, { id: 'parametres', label: 'Paramètres' },

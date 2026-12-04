@@ -5,6 +5,7 @@ import { Ban, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderBadge, PayBadge } from '../components/badges';
 import { confirmAndDeleteOrder } from '../components/deleteOrder';
+import { defaultLinkDays, linkExpiry } from '../services/deliveries';
 import { addPayment, cancelOrder, deletePayment, duplicateOrder, getOrderDetail, PAYMENT_METHODS, paymentLabel, setPaymentPlan, type PaymentMethod } from '../services/orders';
 import { findGiftCard, GIFT_STATUS, payWithGiftCard } from '../services/giftCards';
 import { invoicePdfOf, orderInvoicePdf, orderRecapPdf } from '../services/documents';
@@ -131,7 +132,7 @@ export default function OrderDetail() {
           {o.notes && <Card className="px-5 py-4 text-[13.5px] text-mist-200">{o.notes}</Card>}
           {o.status === 'validee' && <OrderProofs orderId={id} unpaid={balance} onChange={d.reload} />}
           <OrderAttachments orderId={id} onChange={d.reload} />
-          <DeliveryCard orderId={id} link={o.delivery_link} date={o.delivered_at} onSaved={d.reload} />
+          <DeliveryCard orderId={id} link={o.delivery_link} date={o.delivered_at} days={o.delivery_link_days} onSaved={d.reload} />
           <Card>
             <CardHeader title={<span className="flex items-center gap-2"><History className="size-4 text-mist-400" />Historique</span>} />
             <div className="divide-y divide-ink-700/50">
@@ -285,21 +286,28 @@ function PlanDialog({ open, initial, onClose, onSave }: { open: boolean; initial
   );
 }
 
-/** Delivery of the files (TransferNow, Pic-Time private gallery): link + date sent. */
-function DeliveryCard({ orderId, link, date, onSaved }: { orderId: string; link: string | null; date: string | null; onSaved: () => void }) {
+/** Delivery of the files (TransferNow, WeTransfer, Pic-Time…): link, date sent and how many days the link stays valid (expiry alert). */
+function DeliveryCard({ orderId, link, date, days, onSaved }: { orderId: string; link: string | null; date: string | null; days: number | null; onSaved: () => void }) {
+  const def = useAsync(() => defaultLinkDays(), []);
   const [l, setL] = useState(link ?? '');
   const [dt, setDt] = useState(date ?? '');
-  const dirty = l !== (link ?? '') || dt !== (date ?? '');
+  const [n, setN] = useState<string | null>(days != null ? String(days) : null);
+  const nv = n ?? (link || !def.data ? (days != null ? String(days) : '') : String(def.data));
+  const dirty = l !== (link ?? '') || dt !== (date ?? '') || nv !== (days != null ? String(days) : '');
+  const exp = date ? linkExpiry(date, days) : null;
+  const left = exp ? Math.round((Date.parse(exp) - Date.parse(todayIso())) / 86400000) : null;
   return (
     <Card>
-      <CardHeader title="Livraison des fichiers" subtitle="Lien TransferNow (ou galerie privée Pic-Time) et date d’envoi."
-        actions={date ? <Badge tone="green">Envoyé le {fmtDate(date)}</Badge> : <Badge tone="amber">À livrer</Badge>} />
+      <CardHeader title="Livraison des fichiers" subtitle="Lien de téléchargement (TransferNow, WeTransfer, galerie Pic-Time…), date d’envoi et durée de validité du lien."
+        actions={<div className="flex gap-2">{exp && left != null && (left < 0 ? <Badge tone="red">Lien expiré le {fmtDate(exp)}</Badge> : <Badge tone={left <= 3 ? 'amber' : 'neutral'}>Lien valable jusqu’au {fmtDate(exp)}</Badge>)}
+          {date ? <Badge tone="green">Envoyé le {fmtDate(date)}</Badge> : <Badge tone="amber">À livrer</Badge>}</div>} />
       <div className="flex flex-wrap items-end gap-3 px-5 py-4">
-        <Field label="Lien" className="min-w-64 flex-1"><Input value={l} placeholder="https://www.transfernow.net/…" onChange={(e) => setL(e.target.value)} /></Field>
+        <Field label="Lien" className="min-w-64 flex-1"><Input value={l} placeholder="https://…" onChange={(e) => setL(e.target.value)} /></Field>
         <Field label="Envoyé le"><Input type="date" value={dt} onChange={(e) => setDt(e.target.value)} /></Field>
         {!dt && <Button variant="ghost" onClick={() => setDt(todayIso())}>Aujourd’hui</Button>}
+        <Field label="Lien valable (jours)" hint="Vide = pas d’alerte"><Input type="number" min={0} className="w-28" value={nv} onChange={(e) => setN(e.target.value)} /></Field>
         {link && <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success('Lien copié'))}>Copier le lien</Button>}
-        <Button variant="gold" disabled={!dirty} onClick={() => act(() => setDelivery(orderId, l, dt || null).then(onSaved), 'Livraison enregistrée')}>Enregistrer</Button>
+        <Button variant="gold" disabled={!dirty} onClick={() => act(() => setDelivery(orderId, l, dt || null, nv ? Number(nv) : null).then(onSaved), 'Livraison enregistrée')}>Enregistrer</Button>
       </div>
     </Card>
   );

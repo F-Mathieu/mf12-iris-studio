@@ -18,7 +18,7 @@ import { ClientFlagsSettings } from '../components/ClientFlagsSettings';
 import { DEFAULT_PROOF_MAIL, DEFAULT_PROOF_QUOTE_MAIL } from '../services/proofs';
 import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
 import { DEFAULT_INVITE_MAIL, INVITE_VARS } from '../services/invitations';
-import { DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, REMINDER_VARS, DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
+import { DEFAULT_DELIVERY_MAIL, DELIVERY_VARS, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, REMINDER_VARS, DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
 import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, WEDDING_VARS } from '../lib/weddingTexts';
 import { useNavigate } from 'react-router-dom';
 
@@ -146,7 +146,9 @@ export default function Settings() {
             <Field label="Lien vers votre fiche d’avis Google" hint="Google Business Profile → « Demander des avis » → copier le lien" className="col-span-3"><Input value={v('google_review_url')} placeholder="https://g.page/r/…/review" onChange={(e) => setDraft({ ...draft, google_review_url: e.target.value })} /></Field>
             <Field label="Relancer un devis après (jours)"><Input type="number" min={1} value={v('quote_followup_days') || '7'} onChange={(e) => setDraft({ ...draft, quote_followup_days: e.target.value })} /></Field>
             <Field label="Demander un avis après la livraison (jours)"><Input type="number" min={0} value={v('review_delay_days') || '7'} onChange={(e) => setDraft({ ...draft, review_delay_days: e.target.value })} /></Field>
-            <div />
+            <Field label="Validité du lien de téléchargement (jours)" hint="Prérempli sur chaque commande (WeTransfer, TransferNow… selon votre service). Vide = pas d’alerte."><Input type="number" min={0} value={v('delivery_link_days')} placeholder="ex. 7" onChange={(e) => setDraft({ ...draft, delivery_link_days: e.target.value })} /></Field>
+            <Field label="Prévenir quand le lien expire dans (jours)"><Input type="number" min={0} value={v('delivery_link_warn') || '3'} onChange={(e) => setDraft({ ...draft, delivery_link_warn: e.target.value })} /></Field>
+            <Field label="E-mail du lien de téléchargement (Postproduction → Livraisons)" hint={`Variables : ${DELIVERY_VARS}`} className="col-span-2"><Textarea rows={8} value={v('delivery_mail') || DEFAULT_DELIVERY_MAIL} onChange={(e) => setDraft({ ...draft, delivery_mail: e.target.value })} /></Field>
             <Field label="Relance d’un devis"><Textarea rows={10} value={v('quote_followup_mail') || DEFAULT_QUOTE_FOLLOWUP} onChange={(e) => setDraft({ ...draft, quote_followup_mail: e.target.value })} /></Field>
             <Field label="Relance d’une échéance"><Textarea rows={10} value={v('payment_followup_mail') || DEFAULT_PAYMENT_FOLLOWUP} onChange={(e) => setDraft({ ...draft, payment_followup_mail: e.target.value })} /></Field>
             <Field label="Demande d’avis (questionnaire + lien Google)"><Textarea rows={10} value={v('review_mail') || DEFAULT_REVIEW_MAIL} onChange={(e) => setDraft({ ...draft, review_mail: e.target.value })} /></Field>

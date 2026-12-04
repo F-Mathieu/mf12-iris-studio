@@ -61,3 +61,15 @@ En cas d’empêchement, merci de me prévenir dès que possible : cela permet d
 À très vite,
 {signature}`;
 export const DEFAULT_REMINDER_SMS = `Bonjour {prenom}, petit rappel : séance « {seance} » {date} à {heure}{lieu}. En cas d’empêchement, merci de me prévenir. À très vite ! MF/1.2`;
+
+/** Envoi / renvoi du lien de téléchargement. Variables : {bonjour} {client} {seance} {numero} {lien} {expiration} {signature} (ligne {expiration} retirée si la durée n’est pas saisie). */
+export const DELIVERY_VARS = '{bonjour} {client} {seance} {numero} {lien} {expiration} {signature}';
+export const DEFAULT_DELIVERY_MAIL = `{bonjour}
+
+Vos photos de la séance « {seance} » (commande {numero}) sont prêtes ! Vous pouvez les télécharger ici :
+{lien}
+
+Le lien est valable jusqu’au {expiration} : pensez à enregistrer vos fichiers d’ici là (et à en garder une copie).
+
+Belle journée,
+{signature}`;

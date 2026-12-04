@@ -16,6 +16,7 @@ import { todayIso } from '../lib/ids';
 import { ORIENTATION_LABEL } from '../lib/formatsGuide';
 import { act } from '../lib/act';
 import { FamilyFlags, useFamilyFlags } from '../components/FamilyFlags';
+import { DeliveriesButton } from '../components/Deliveries';
 import { lastValidationReminders, noteValidationReminder, sendValidationReminder, VIA_LABEL, type ValidationVia } from '../services/followups';
 
 export default function Production() {
@@ -160,6 +161,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
         {(() => { const n = new Set((data.data ?? []).filter((t) => t.status === 'attente_validation' && !t.deleted_at).map((t) => t.order_id)).size; return (
           <Button variant="ghost" icon={<PhoneCall className="size-4" />} disabled={!n} onClick={() => setAwaitOpen(true)}
             title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''}</Button>); })()}
+        <DeliveriesButton />
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>
         <Button icon={<FileDown className="size-4" />} onClick={pdf}>Fiche de production</Button>
       </div>
