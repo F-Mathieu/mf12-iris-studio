@@ -10,6 +10,7 @@ import { CalendarHeart, Eye, FileDown, FileSignature, FileUp, Mail, Paperclip, P
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderAttachments } from '../components/OrderAttachments';
 import { PdfViewer } from '../components/PdfViewer';
+import { noLogoHint } from '../components/DocThemeCard';
 import { ALBUM_STEPS, createWedding, coupleName, deadlines, deleteWedding, getWedding, listWeddings, refreshSchedule, saveWeddingLines, setWeddingInfo, signWedding, updateWedding, weddingCart,
   WEDDING_SERVICES, WEDDING_STATUS, type AlbumStep, type WeddingInput, type WeddingRow, type WeddingServices, type WeddingStatus } from '../services/weddings';
 import { bookedOn } from '../services/agenda';
@@ -243,7 +244,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
             <Button className="w-full" variant="gold" icon={<Mail className="size-4" />} disabled={!items.length || !w.email} title={w.email ? '' : 'Ajoutez l’e-mail des mariés (Modifier)'}
               onClick={sendQuote}>Envoyer devis + contrat + CGV</Button>
             <Button className="w-full" icon={<Eye className="size-4" />} disabled={!items.length}
-              onClick={() => act(async () => { await ensureSaved(); setPreview(await previewWeddingQuote(w.id)); })}>Aperçu du devis</Button>
+              onClick={() => act(async () => { await ensureSaved(); setPreview(await previewWeddingQuote(w.id)); noLogoHint(); })}>Aperçu du devis</Button>
             {preview && <PdfViewer bytes={preview} title="Aperçu du devis — rien n’est envoyé ni numéroté" onClose={() => setPreview(null)}
               actions={<Button size="sm" variant="gold" icon={<Mail className="size-3.5" />} disabled={!w.email} onClick={sendQuote}>Envoyer devis + contrat + CGV</Button>} />}
             <Button className="w-full" icon={<FileDown className="size-4" />} disabled={!items.length}

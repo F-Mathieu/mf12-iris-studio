@@ -88,12 +88,8 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
 
   const blocks: Block[] = [];
   const textW = BOX_W - 2 * PAD - PRICE_W;
-  // subtitle (session / wedding)
-  if (d.order.session) {
-    doc.setFont(SANS, 'bold'); doc.setFontSize(11);
-    const t = doc.splitTextToSize(d.order.session, BOX_W - 2 * PAD) as string[];
-    blocks.push({ h: t.length * 5 + 6, draw: (y) => { doc.setFont(SANS, 'bold'); doc.setFontSize(11); doc.setTextColor(...TEXT); doc.text(t, BOX_L + BOX_W / 2, y + 4, { align: 'center' }); } });
-  }
+  // no subtitle (session / wedding name): the lines speak for themselves
+  blocks.push({ h: 4, draw: () => {} });
   // lines
   for (const l of d.lines) {
     doc.setFont(SANS, 'bold'); doc.setFontSize(11.5);

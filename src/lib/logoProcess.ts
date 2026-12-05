@@ -31,8 +31,31 @@ export function logoBox(alpha: Uint8ClampedArray, w: number, h: number) {
   return { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m), w: Math.min(w, x1 + m + 1) - Math.max(0, x0 - m), h: Math.min(h, y1 + m + 1) - Math.max(0, y0 - m) };
 }
 
+/** Image type from the first bytes (Safari / WebKit needs a typed Blob to decode). */
+export function sniffImageType(b: Uint8Array): string {
+  const s = (o: number, n: number) => String.fromCharCode(...b.slice(o, o + n));
+  if (b[0] === 0x89 && s(1, 3) === 'PNG') return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return 'image/webp';
+  if (s(4, 4) === 'ftyp') return /avif/.test(s(8, 4)) ? 'image/avif' : 'image/heic';
+  if (s(0, 3) === 'GIF') return 'image/gif';
+  return 'application/octet-stream';
+}
+
+/** Decodes an image file: createImageBitmap, else an <img> element (WebKit fallback). */
+async function decode(bytes: Uint8Array): Promise<CanvasImageSource & { width: number; height: number }> {
+  const blob = new Blob([bytes as BlobPart], { type: sniffImageType(bytes) });
+  try { return await createImageBitmap(blob); } catch { /* fallback */ }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    await new Promise<void>((ok, ko) => { img.onload = () => ok(); img.onerror = () => ko(new Error('Image illisible : enregistrez le logo en PNG ou JPEG et réessayez.')); img.src = url; });
+    return Object.assign(img, { width: img.naturalWidth, height: img.naturalHeight });
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
 export async function processLogo(bytes: Uint8Array, dark: RGB): Promise<ProcessedLogo> {
-  const bmp = await createImageBitmap(new Blob([bytes as BlobPart]));
+  const bmp = await decode(bytes);
   const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
   const ctx = c.getContext('2d')!; ctx.drawImage(bmp, 0, 0);
   const img = ctx.getImageData(0, 0, c.width, c.height);

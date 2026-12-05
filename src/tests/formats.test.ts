@@ -260,3 +260,14 @@ describe('fiche de renseignements mariage : PDF remplissable et import', async (
     expect(readSheet([], x.items).how).toBe('texte');
   });
 });
+
+describe('logo import', () => {
+  it('detects the image type from the first bytes (WebKit needs a typed Blob)', async () => {
+    const { sniffImageType } = await import('../lib/logoProcess');
+    const b = (s: string, pre: number[] = []) => new Uint8Array([...pre, ...[...s].map((c) => c.charCodeAt(0))]);
+    expect(sniffImageType(b('PNG\r\n', [0x89]))).toBe('image/png');
+    expect(sniffImageType(new Uint8Array([0xff, 0xd8, 0xff]))).toBe('image/jpeg');
+    expect(sniffImageType(b('RIFF\0\0\0\0WEBPVP8 '))).toBe('image/webp');
+    expect(sniffImageType(b('\0\0\0\x18ftypheic'))).toBe('image/heic');
+  });
+});

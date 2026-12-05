@@ -12,6 +12,7 @@ import { fmtDate, slug } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
 import { PdfViewer } from './PdfViewer';
+import { noLogoHint } from './DocThemeCard';
 
 /**
  * Devis of an order: issue (frozen, numbered) → download / e-mail → mark signed or refused.
@@ -44,7 +45,7 @@ export function QuoteDialog({ orderId, prepare, onClose }: { orderId: string | n
     const oid = (prepare ? await prepare() : null) ?? id;
     if (!oid) throw new Error('Le panier est vide : ajoutez au moins une création.');
     setId(oid);
-    setPreview(invoicePdf(await previewQuote(oid)));
+    setPreview(invoicePdf(await previewQuote(oid))); noLogoHint();
   });
   const latest = quotes.data?.[0];
   return (

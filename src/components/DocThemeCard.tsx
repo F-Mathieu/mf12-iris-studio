@@ -3,13 +3,17 @@ import { FileDown, ImagePlus, Palette, RotateCcw } from 'lucide-react';
 import { Button, Card, CardHeader, Field, Input } from './ui';
 import { pickFiles, saveFile, PDF_FILTER } from '../lib/files';
 import { processLogo } from '../lib/logoProcess';
-import { hexToRgb, NAVY } from '../lib/pdfTheme';
+import { docTheme, hexToRgb, NAVY } from '../lib/pdfTheme';
+import { toast } from 'sonner';
 import { DEFAULT_DOC_COLOR, refreshDocTheme, saveDocLogo } from '../services/docTheme';
 import { setSetting } from '../services/base';
 import { sellerInfo } from '../services/invoices';
 import { invoicePdf } from '../lib/pdf';
 import { act } from '../lib/act';
 import { todayIso } from '../lib/ids';
+
+/** After a preview: tells where to import the logo when none is saved. */
+export const noLogoHint = () => { if (!docTheme().logoWhite) toast.info('Pas encore de logo : importez-le dans Paramètres → Documents (le nom s’affiche à sa place).', { duration: 8000 }); };
 
 /** Loads the documents' logo / colour once the app is open. */
 export function DocThemeLoader() {
