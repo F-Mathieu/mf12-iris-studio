@@ -1,7 +1,7 @@
 # État du projet — MF/1.2 Iris Studio (v1.0.0, 08/11/2026)
 
 ## Terminé et testé
-- Design des documents clients (non publié) : `lib/pdfTheme.ts` (cadre, logo, cartouche, pied), `lib/salesDocPdf.ts` (devis/facture/avoir), `clientDoc/clientTable/clientFooter` (récap, contrat, fiche) ; logo traité en version blanche + couleur (`lib/logoProcess.ts`, réglages `doc_*`). Aperçu du devis sans numéro (`previewQuote`, visualiseur `PdfViewer bytes`) dans Mariages et la fenêtre Devis. Vérifié par rendus PDF et Playwright ; à vérifier sur le Mac avec son logo réel.
+- Design des documents clients (v2.21.0) : `lib/pdfTheme.ts` (cadre, logo, cartouche, pied), `lib/salesDocPdf.ts` (devis/facture/avoir), `clientDoc/clientTable/clientFooter` (récap, contrat, fiche) ; logo traité en version blanche + couleur (`lib/logoProcess.ts`, réglages `doc_*`). Aperçu du devis sans numéro (`previewQuote`, visualiseur `PdfViewer bytes`) dans Mariages et la fenêtre Devis. Vérifié par rendus PDF et Playwright ; à vérifier sur le Mac avec son logo réel.
 - Fondations : Tauri 2 + React 19 + TS + Vite + Tailwind 4, couche native rusqlite (connexion unique, transactions, WAL), migrations versionnées, seed initial (5 styles, produits & formats d'exemple, Onelab Pro / Dreambooks Pro, template « Tarif public » **sans prix**).
 - Séances : création, modification, duplication (avec copie de grille), archivage, suppression protégée, fiche à 7 onglets.
 - Inscriptions : modèle CSV (UTF-8 BOM, `;`), import avec validation, aperçu, doublons, réimport sans doublon, conflits (ignorer / mettre à jour / créer), restauration du 0 initial des téléphones, encodage Windows-1252 accepté, ajout manuel / famille existante.
