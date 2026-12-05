@@ -526,6 +526,8 @@ CREATE TABLE phone_events (
 );
 CREATE INDEX idx_phone_events_date ON phone_events(date);
 `,
+  // 40 — description mise en forme d'une ligne de commande (devis mariage : titre + description)
+  `ALTER TABLE order_items ADD COLUMN description TEXT;`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

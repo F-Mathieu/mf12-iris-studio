@@ -1,4 +1,6 @@
 /** Local PDF generation (jsPDF). Client documents NEVER include costs, suppliers or margins. */
+import { flowRich, richColumnHooks } from './richPdf';
+import { plainToRich, richToPlain } from './richText';
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { eur } from './money';
@@ -50,6 +52,12 @@ export const tableStyle = {
   alternateRowStyles: { fillColor: [248, 247, 244] as [number, number, number] },
   margin: { left: 14, right: 14, top: 36, bottom: 20 },
 };
+/** Rows whose designation is rich text (title in bold + formatted description), keyed by row index. */
+export function richLineMap(lines: { label: string; detail?: string; rich?: boolean }[]): Map<number, string> {
+  const m = new Map<number, string>();
+  lines.forEach((l, n) => { if (l.rich && l.detail) m.set(n, `**${plainToRich(l.label)}**\n${l.detail}`); });
+  return m;
+}
 export const lastY = (doc: jsPDF) => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 40;
 export const out = (doc: jsPDF) => new Uint8Array(doc.output('arraybuffer'));
 
@@ -279,12 +287,14 @@ export function invoicePdf(d: InvoiceData): Uint8Array {
   doc.setTextColor(...INK); doc.setFontSize(9); doc.text(`Séance : ${d.order.session}`, 14, cy + 12);
   // Lines
   const body: RowInput[] = d.lines.map((l) => [
-    { content: l.detail ? `${l.label}\n${l.detail}` : l.label }, String(l.qty), eur(l.unit), eur(l.total),
+    { content: l.detail ? `${l.label}\n${l.rich ? richToPlain(l.detail) : l.detail}` : l.label }, String(l.qty), eur(l.unit), eur(l.total),
   ]);
+  const rich = richLineMap(d.lines);
   for (const x of d.discounts) body.push([{ content: x.label, styles: { textColor: [46, 125, 79] } }, '', '', avoir ? `+ ${eur(Math.abs(x.amount))}` : `- ${eur(x.amount)}`]);
   autoTable(doc, { ...tableStyle, startY: cy + 28, head: [['Désignation', 'Qté', 'Prix unitaire', 'Montant']], body,
     columnStyles: { 1: { halign: 'center', cellWidth: 14 }, 2: { halign: 'right', cellWidth: 28 }, 3: { halign: 'right', cellWidth: 28 } },
-    margin: { left: 14, right: 14, top: 20, bottom: 30 } });
+    margin: { left: 14, right: 14, top: 20, bottom: 30 },
+    ...(rich.size && { rowPageBreak: 'avoid' as const, ...richColumnHooks(doc, rich, W - 28 - 14 - 28 - 28, INK) }) });
   const tot: RowInput[] = [['Total brut', eur(d.subtotal)]];
   if (d.discount) tot.push(['Remises', `- ${eur(Math.abs(d.discount))}`]);
   tot.push([{ content: avoir ? 'Total de l’avoir' : devis ? 'Total' : 'Total à payer', styles: { fontStyle: 'bold', fontSize: 11 } }, { content: eur(d.total), styles: { fontStyle: 'bold', fontSize: 11 } }]);
@@ -298,12 +308,9 @@ export function invoicePdf(d: InvoiceData): Uint8Array {
   y += 6;
   if (devis) {
     if (d.remarks) {
-      doc.setFont('helvetica', 'bold'); doc.text('Remarques', 14, y); doc.setFont('helvetica', 'normal'); y += 5;
-      for (const line of doc.splitTextToSize(d.remarks, 182) as string[]) {
-        if (y > 280) { doc.addPage(); y = 20; }
-        doc.text(line, 14, y); y += 4.5;
-      }
-      y += 4;
+      doc.setFont('helvetica', 'bold'); doc.text('Remarques', 14, y); doc.setFont('helvetica', 'normal'); y += 2.5;
+      y = flowRich(doc, d.remarks, 14, y, 182, INK) + 6;
+      doc.setFontSize(9); doc.setTextColor(...INK);
       if (y > 255) { doc.addPage(); y = 20; } // keep payment terms off the footer
     }
     if (d.instalments?.length) {

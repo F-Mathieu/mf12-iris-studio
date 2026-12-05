@@ -41,6 +41,8 @@ export interface CartItem {
   productId: string | null;
   category: string; // numerique | impression | option
   productName: string;
+  /** Description mise en forme (lib/richText), lignes libres du devis mariage. */
+  description?: string | null;
   variantName?: string | null;
   compositionKey?: string | null;
   /** Option attached to another line of the cart (e.g. a frame under a print): follows its quantity. */

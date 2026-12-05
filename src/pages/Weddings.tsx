@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { RichEditor } from '../components/RichEditor';
+import { plainToRich } from '../lib/richText';
 import { CalendarHeart, FileDown, FileSignature, Mail, Plus, Save, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderAttachments } from '../components/OrderAttachments';
@@ -127,12 +129,12 @@ function WeddingDetail({ id }: { id: string }) {
 }
 
 /* ------------------------------------------------------------------ devis & contrat */
-/** Multi-line field that grows with its text (Entrée = new line). */
-function GrowText({ value, rows = 1, className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
-  const r = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => { const el = r.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } }, [value]);
-  return <Textarea ref={r} rows={rows} value={value} className={cx('resize-none overflow-hidden', className)} {...p} />;
-}
+/** Lines typed on several lines before titles/descriptions existed: first line = title, the rest = description. */
+const splitTitle = (i: CartLine): CartLine => {
+  if (!i.productName.includes('\n') || i.description) return i;
+  const [title, ...rest] = i.productName.split('\n');
+  return { ...i, productName: title.trim(), description: plainToRich(rest.join('\n').trim()) || null };
+};
 
 function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
   const confirm = useConfirm();
@@ -148,11 +150,11 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
   const [notes, setNotes] = useState('');
   const [pick, setPick] = useState('');
   const [signDate, setSignDate] = useState(todayIso());
-  useEffect(() => { if (data.data) { setItems(data.data.cart.items); setNotes(data.data.cart.notes); } }, [data.data]);
+  useEffect(() => { if (data.data) { setItems(data.data.cart.items.map(splitTitle)); setNotes(data.data.cart.notes); } }, [data.data]);
   if (!data.data || !items) return <Loading />;
   const signed = data.data.cart.status === 'validee';
   const total = items.reduce((s, i) => s + i.qty * i.unitPriceCents, 0);
-  const dirty = JSON.stringify([items, notes]) !== JSON.stringify([data.data.cart.items, data.data.cart.notes]);
+  const dirty = JSON.stringify([items, notes]) !== JSON.stringify([data.data.cart.items.map(splitTitle), data.data.cart.notes]);
   const sched = total > 0 ? schedule(total, { count: Math.max(1, w.balance_count), first_date: w.signed_at ?? todayIso(), deposit_bp: w.deposit_bp, last_date: w.date }) : [];
   const upd = (key: string, patch: Partial<CartLine>) => setItems(items.map((i) => (i.key === key ? { ...i, ...patch } : i)));
   const add = (l: Partial<CartLine>) => setItems([...items, { key: uid(), variantId: null, productId: null, category: 'prestation', productName: '', variantName: null, compositionKey: null, qty: 1, unitPriceCents: 0, unitCostCents: 0, ...l }]);
@@ -171,12 +173,16 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
           <div className="space-y-2 px-5 py-4">
             {!items.length && <div className="py-4 text-center text-[13px] text-mist-400">Aucune ligne. Ajoutez un forfait du catalogue ou une ligne libre.</div>}
             {items.map((i) => (
-              <div key={i.key} className="grid grid-cols-[1fr_70px_130px_100px_auto] items-start gap-2">
-                <GrowText value={i.productName} placeholder={'Désignation (ex. Forfait photo journée, Film 10 min, Drone…)\nEntrée pour aller à la ligne et détailler la prestation.'} onChange={(e) => upd(i.key, { productName: e.target.value })} />
-                <Input type="number" min={1} value={i.qty} onChange={(e) => upd(i.key, { qty: Math.max(1, Number(e.target.value) || 1) })} />
-                <MoneyInput value={i.unitPriceCents} onChange={(c) => upd(i.key, { unitPriceCents: c ?? 0 })} />
-                <span className="pt-2 text-right tabular">{eur(i.qty * i.unitPriceCents)}</span>
-                <IconButton title="Retirer" onClick={() => setItems(items.filter((x) => x.key !== i.key))}><Trash2 className="size-4" /></IconButton>
+              <div key={i.key} className="space-y-2 rounded-xl border border-ink-700 bg-ink-900/40 p-3">
+                <div className="grid grid-cols-[1fr_70px_130px_100px_auto] items-center gap-2">
+                  <Input value={i.productName} className="font-medium" placeholder="Titre (ex. Forfait photo journée, Film 10 min, Drone…)" onChange={(e) => upd(i.key, { productName: e.target.value })} />
+                  <Input type="number" min={1} value={i.qty} title="Quantité" onChange={(e) => upd(i.key, { qty: Math.max(1, Number(e.target.value) || 1) })} />
+                  <MoneyInput value={i.unitPriceCents} onChange={(c) => upd(i.key, { unitPriceCents: c ?? 0 })} />
+                  <span className="text-right tabular">{eur(i.qty * i.unitPriceCents)}</span>
+                  <IconButton title="Retirer" onClick={() => setItems(items.filter((x) => x.key !== i.key))}><Trash2 className="size-4" /></IconButton>
+                </div>
+                <RichEditor value={i.description ?? ''} onChange={(v) => upd(i.key, { description: v || null })} minRows={2}
+                  placeholder="Description (facultative) : détail de la prestation, déroulé, ce qui est inclus… Gras, italique, surligné et puces possibles." />
               </div>
             ))}
             <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -189,7 +195,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
               {!data.data.offer.length && <span className="text-[12px] text-mist-400">Catalogue → produits de l’univers « Mariage » (forfaits, options), prix dans un template de cet univers.</span>}
             </div>
             <div className="flex justify-end pt-2 text-[18px] font-semibold">Total <span className="ml-4 text-gold-400 tabular">{eur(total)}</span></div>
-            <Field label="Remarques (imprimées sur le devis)"><GrowText rows={6} value={notes} placeholder="Texte libre : déroulé de la journée, détails des prestations, conditions particulières… Les sauts de ligne sont conservés sur le PDF." onChange={(e) => setNotes(e.target.value)} /></Field>
+            <Field label="Remarques (imprimées sur le devis)"><RichEditor value={notes} minRows={6} placeholder="Texte libre : déroulé de la journée, conditions particulières… Gras, italique, surligné et sauts de ligne sont repris sur le PDF." onChange={setNotes} /></Field>
           </div>
         </Card>
         {w.order_id && signed && <OrderAttachments orderId={w.order_id} />}

@@ -6,6 +6,7 @@
  *   the next print then issues a new invoice.
  */
 import { photosText } from '../lib/photos';
+import { isRichEmpty } from '../lib/richText';
 import { batch, getSetting, getSettings, insertStmt, nowIso, one, sel, uid } from './base';
 import { getOrderDetail, paymentLabel } from './orders';
 import { hasPlan, discountLabel, instalmentStatus, schedule } from '../lib/pricing';
@@ -17,7 +18,7 @@ export interface Seller {
   tradeName: string; legalName: string; status: string; address: string; siret: string; registration: string;
   ape?: string; email?: string; phone?: string; website?: string; mediator?: string; iban?: string; terms?: string;
 }
-export interface InvoiceLine { label: string; detail?: string; qty: number; unit: number; total: number }
+export interface InvoiceLine { label: string; detail?: string; qty: number; unit: number; total: number; /** detail = texte mis en forme (lib/richText) : titre en gras + description. */ rich?: boolean }
 export interface InvoiceData {
   kind: 'facture' | 'avoir' | 'devis'; number: string; date: string; saleDate: string;
   /** Devis only: end of validity, extra conditions. */
@@ -78,8 +79,10 @@ export async function buildInvoiceData(orderId: string, number: string): Promise
     for (const i of cart.items.filter((x) => x.compositionKey === c.key))
       lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: `pour la création ${c.styleName}`, qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents });
   }
-  for (const i of cart.items.filter((x) => !x.compositionKey))
-    lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: photosText(i) || undefined, qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents });
+  for (const i of cart.items.filter((x) => !x.compositionKey)) {
+    const rich = !isRichEmpty(i.description);
+    lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: rich ? i.description! : photosText(i) || undefined, ...(rich && { rich: true }), qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents });
+  }
   const today = nowIso().slice(0, 10);
   return {
     kind: 'facture', number, date: today, saleDate: (o.validated_at ?? o.created_at).slice(0, 10),

@@ -98,3 +98,14 @@ input[type='date']::-webkit-calendar-picker-indicator, input[type='time']::-webk
 .theme-heart { animation: heart-beat 2.4s ease-in-out infinite; }
 @keyframes heart-beat { 0%, 100% { opacity: 0.55; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.15); } }
 @media (prefers-reduced-motion: reduce) { .theme-heart { animation: none; } }
+
+/* Éditeur de texte mis en forme (devis mariage) : surligné lisible sur fond sombre */
+.rich-editor mark,
+.rich-editor [style*='background-color: rgb(253, 230, 138)'] {
+  background-color: rgb(253, 230, 138);
+  color: #1c1917;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.rich-editor b,
+.rich-editor strong { font-weight: 650; color: inherit; }

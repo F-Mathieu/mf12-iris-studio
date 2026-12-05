@@ -1,3 +1,4 @@
+import { RichView } from '../components/RichEditor';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -129,7 +130,7 @@ export default function OrderDetail() {
               <div className="flex justify-between pt-2 text-[20px] font-semibold"><span>Total</span><span className="text-gold-400 tabular">{eur(o.total_cents)}</span></div>
             </div>
           </Card>
-          {o.notes && <Card className="px-5 py-4 text-[13.5px] text-mist-200">{o.notes}</Card>}
+          {o.notes && <Card className="px-5 py-4 text-[13.5px] text-mist-200">{/\*\*|==/.test(o.notes) ? <RichView value={o.notes} /> : o.notes}</Card>}
           {o.status === 'validee' && <OrderProofs orderId={id} unpaid={balance} onChange={d.reload} />}
           <OrderAttachments orderId={id} onChange={d.reload} />
           <DeliveryCard orderId={id} link={o.delivery_link} date={o.delivered_at} days={o.delivery_link_days} onSaved={d.reload} />

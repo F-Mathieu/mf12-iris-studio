@@ -1,7 +1,9 @@
 /** PDF des mariages : contrat d'engagement (+ CGV), fiche de renseignements à compléter, fiche du jour J remplie. */
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { footer, GOLD, GREY, header, INK, lastY, out, tableStyle, type Brand } from './pdf';
+import { footer, GOLD, GREY, header, INK, lastY, out, richLineMap, tableStyle, type Brand } from './pdf';
+import { richColumnHooks } from './richPdf';
+import { richToPlain } from './richText';
 import { eur } from './money';
 import { fmtDate } from './format';
 import { WEDDING_INFO } from './weddingTexts';
@@ -31,7 +33,7 @@ function flow(doc: jsPDF, text: string, y: number, top = 40): number {
 export interface WeddingContractData {
   brand: Brand; seller: { name: string; siret: string; address: string };
   couple: string; email?: string | null; phone?: string | null; date: string | null; location: string | null; services: string;
-  lines: { label: string; detail?: string; qty: number; unit: number; total: number }[]; total: number;
+  lines: { label: string; detail?: string; rich?: boolean; qty: number; unit: number; total: number }[]; total: number;
   schedule: { date: string; amount: number; label: string }[];
   contract: string; cgv: string; quoteNumber?: string | null;
 }
@@ -52,8 +54,10 @@ export function weddingContractPdf(d: WeddingContractData): Uint8Array {
   doc.text(safe(`Mariage du ${d.date ? fmtDate(d.date) : '(date à préciser)'}${d.location ? ' — ' + d.location : ''}`), 18, y + 5.5);
   doc.text(safe(`Prestation : ${d.services}${d.quoteNumber ? ` — selon devis ${d.quoteNumber}` : ''}`), 18, y + 10.5);
   y += 20;
+  const rich = new Map([...richLineMap(d.lines)].map(([k, v]) => [k, safe(v)]));
   autoTable(doc, { ...tableStyle, startY: y, head: [['Désignation', 'Qté', 'Prix unitaire', 'Total']],
-    body: d.lines.map((l) => [safe(l.label + (l.detail ? `\n${l.detail}` : '')), String(l.qty), eur(l.unit), eur(l.total)]),
+    body: d.lines.map((l) => [safe(l.label + (l.detail ? `\n${l.rich ? richToPlain(l.detail) : l.detail}` : '')), String(l.qty), eur(l.unit), eur(l.total)]),
+    ...(rich.size && { rowPageBreak: 'avoid' as const, ...richColumnHooks(doc, rich, doc.internal.pageSize.getWidth() - 28 - 14 - 34 - 28, INK) }),
     foot: [[{ content: 'Total — TVA non applicable, art. 293 B du CGI', colSpan: 3, styles: { halign: 'right' } }, { content: eur(d.total), styles: { halign: 'right' } }]],
     footStyles: { fillColor: [255, 255, 255], textColor: INK, fontStyle: 'bold' },
     columnStyles: { 1: { halign: 'right', cellWidth: 14 }, 2: { halign: 'right', cellWidth: 34 }, 3: { halign: 'right', cellWidth: 28 } } });

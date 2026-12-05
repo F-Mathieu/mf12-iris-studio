@@ -1081,6 +1081,16 @@ describe('mariages', () => {
     expect(q1b.data.remarks).toBe('Ligne 1\n\nLigne 3');
     const { invoicePdf } = await import('../lib/pdf');
     expect(invoicePdf(q1b.data).length).toBeGreaterThan(1000);
+    // title + formatted description (migration 40): saved, printed as a rich line
+    const cur2 = (await W.weddingCart((await W.getWedding(id))!)).items;
+    await W.saveWeddingLines(id, cur2.map((i, n) => (n === 0 ? { ...i, productName: 'Forfait photo journée', description: '**Inclus :**\n• préparatifs\n• ==cérémonie==' } : i)), '**Important** : *acompte* à la signature');
+    expect((await W.weddingCart((await W.getWedding(id))!)).items[0].description).toBe('**Inclus :**\n• préparatifs\n• ==cérémonie==');
+    const q1c = await issueQuote(w.order_id!);
+    expect(q1c.data.lines[0]).toMatchObject({ label: 'Forfait photo journée', detail: '**Inclus :**\n• préparatifs\n• ==cérémonie==', rich: true });
+    expect(q1c.data.lines[1].rich).toBeUndefined();
+    expect(invoicePdf(q1c.data).length).toBeGreaterThan(1000);
+    const { weddingContract } = await import('../services/weddingDocs');
+    expect((await weddingContract(id)).bytes.length).toBeGreaterThan(1000); // contract table with the rich line
     expect(q.data.instalments?.[1].date).toBe('2027-06-12');
     // balance in 3 instalments
     await W.updateWedding(id, { balance_count: 3 });

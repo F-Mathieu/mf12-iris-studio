@@ -198,3 +198,37 @@ describe('tableau de bord : périodes rapides', () => {
     expect(periodRange('tout', d)).toEqual({ from: '', to: '' });
   });
 });
+
+describe('texte mis en forme (devis mariage)', async () => {
+  const { parseRich, serializeRich, richToPlain, richToHtml, plainToRich, isRichEmpty, richLines } = await import('../lib/richText');
+  it('parse / serialize round trip', () => {
+    const src = 'Forfait **journée** *complète*\n==option drone== et **gras *italique***';
+    expect(serializeRich(parseRich(src))).toBe(src);
+    expect(parseRich('**a** b *c* ==d==')).toEqual([{ text: 'a', b: true }, { text: ' b ' }, { text: 'c', i: true }, { text: ' ' }, { text: 'd', h: true }]);
+    expect(parseRich('**gras *et italique***')).toEqual([{ text: 'gras ', b: true }, { text: 'et italique', b: true, i: true }]);
+  });
+  it('escapes literal markers typed by the user', () => {
+    const runs = [{ text: '5 * 2 = 10 ** ==' }];
+    const s = serializeRich(runs);
+    expect(parseRich(s)).toEqual(runs);
+    expect(plainToRich('a*b')).toBe('a\\*b');
+    expect(richToPlain(plainToRich('2 * 3 == 6'))).toBe('2 * 3 == 6');
+  });
+  it('lines, html and emptiness', () => {
+    expect(richLines(parseRich('**a\nb**\n\nc')).map((l) => l.map((r) => r.text).join(''))).toEqual(['a', 'b', '', 'c']);
+    expect(richToHtml('**<a>** ==x==\ny')).toBe('<b>&lt;a&gt;</b> <mark>x</mark><br>y');
+    expect(isRichEmpty('**  **')).toBe(true);
+    expect(isRichEmpty(null)).toBe(true);
+    expect(isRichEmpty('x')).toBe(false);
+  });
+  it('PDF layout wraps words and keeps styles', async () => {
+    const { jsPDF } = await import('jspdf');
+    const { layoutRich } = await import('../lib/richPdf');
+    const doc = new jsPDF({ unit: 'mm' }); doc.setFontSize(9);
+    const lines = layoutRich(doc, '**Titre**\n' + 'mot '.repeat(60) + '==fin==', 60);
+    expect(lines[0]).toMatchObject([{ text: 'Titre', b: true }]);
+    expect(lines.length).toBeGreaterThan(3);
+    for (const l of lines) expect(l.reduce((s, x) => s + x.w, 0)).toBeLessThanOrEqual(60.01);
+    expect(lines[lines.length - 1].some((s) => s.h && s.text === 'fin')).toBe(true);
+  });
+});
