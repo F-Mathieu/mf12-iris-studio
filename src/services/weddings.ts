@@ -113,14 +113,15 @@ const planOf = (w: Pick<Wedding, 'deposit_bp' | 'balance_count' | 'date' | 'sign
  * Saves the lines. Before signature: draft (the quote is issued from it). After signature: correction of the
  * validated order (reason required, credit note if invoiced) — prices of a signed contract change only on purpose.
  */
-export async function saveWeddingLines(id: string, items: CartLine[], notes: string, correctionReason?: string): Promise<string> {
+/** `allowEmpty`: an empty draft quote is created to hold documents (e.g. a quote made before the app). */
+export async function saveWeddingLines(id: string, items: CartLine[], notes: string, correctionReason?: string, allowEmpty = false): Promise<string> {
   const w = await getWedding(id);
   if (!w) throw new Error('Mariage introuvable');
   const cart = await weddingCart(w);
   const validated = cart.status === 'validee';
   if (validated && !correctionReason?.trim()) throw new Error('Contrat signé : indiquez le motif de la modification.');
   const next: Cart = { ...cart, items, notes, paymentPlan: planOf(w) };
-  const r = await saveCart(next, validated ? 'validee' : 'brouillon', correctionReason);
+  const r = await saveCart(next, validated ? 'validee' : 'brouillon', correctionReason, allowEmpty);
   if (!w.order_id) await batch([{ sql: 'UPDATE weddings SET order_id=?, updated_at=? WHERE id=?', params: [r.id, nowIso(), id] }]);
   return r.id;
 }

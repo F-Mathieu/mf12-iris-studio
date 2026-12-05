@@ -101,8 +101,8 @@ async function nextNumber(): Promise<string> {
  * - Lines keep their stored unit price (historic prices are never recomputed for validated orders).
  * - Production tasks are created on validation and kept (with their statuses) on correction.
  */
-export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', correctionReason?: string): Promise<{ id: string; number: string }> {
-  if (!cart.compositions.length && !cart.items.length) throw new Error('La commande est vide.');
+export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', correctionReason?: string, allowEmptyDraft = false): Promise<{ id: string; number: string }> {
+  if (!cart.compositions.length && !cart.items.length && !(allowEmptyDraft && target === 'brouillon')) throw new Error('La commande est vide.');
   for (const c of cart.compositions) if (c.irisCount < 1) throw new Error(`Création « ${c.styleName} » : sélectionnez au moins un iris.`);
   for (const i of cart.items) if (!(i.qty > 0)) throw new Error(`Quantité invalide pour ${i.productName}.`);
   const { promotions } = await pricingContext(cart.sessionId);

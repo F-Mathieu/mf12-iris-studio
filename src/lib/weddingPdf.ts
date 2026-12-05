@@ -1,6 +1,7 @@
 /** PDF des mariages : contrat d'engagement (+ CGV), fiche de renseignements à compléter, fiche du jour J remplie. */
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { AcroFormTextField, jsPDF } from 'jspdf';
+import autoTable, { type CellHookData } from 'jspdf-autotable';
+import { SHEET_FIELD_PREFIX } from './weddingSheetImport';
 import { footer, GOLD, GREY, header, INK, lastY, out, richLineMap, tableStyle, type Brand } from './pdf';
 import { richColumnHooks } from './richPdf';
 import { richToPlain } from './richText';
@@ -104,8 +105,22 @@ export function weddingSheetPdf(d: WeddingSheetData, blank: boolean): Uint8Array
     const fields = sec.fields.filter((f) => !f.video || d.video).filter((f) => blank || d.info[f.key]?.trim());
     if (!fields.length) continue;
     autoTable(doc, { ...tableStyle, startY: y + 3, head: [[sec.title, '']],
-      body: fields.map((f) => [safe(f.label), safe(d.info[f.key] ?? '') + (blank && !d.info[f.key] ? (f.long ? '\n\n\n\n' : '\n\n') : '')]),
-      columnStyles: { 0: { cellWidth: 70, textColor: GREY }, 1: { cellWidth: 'auto' } }, alternateRowStyles: { fillColor: [255, 255, 255] } });
+      body: fields.map((f) => [safe(f.label), safe(d.info[f.key] ?? '') + (blank ? (f.long ? '\n\n\n\n' : '\n\n') : '')]),
+      columnStyles: { 0: { cellWidth: 70, textColor: GREY }, 1: { cellWidth: 'auto' } }, alternateRowStyles: { fillColor: [255, 255, 255] },
+      rowPageBreak: 'avoid',
+      // fiche à compléter : chaque case est un champ de formulaire (rempli sur ordinateur, relu à l'import)
+      ...(blank && {
+        willDrawCell: (c: CellHookData) => { if (c.section === 'body' && c.column.index === 1) c.cell.text = []; },
+        didDrawCell: (c: CellHookData) => {
+          if (c.section !== 'body' || c.column.index !== 1) return;
+          const f = fields[c.row.index];
+          const tf = new AcroFormTextField();
+          tf.fieldName = `${SHEET_FIELD_PREFIX}${f.key}`;
+          tf.x = c.cell.x + 0.8; tf.y = c.cell.y + 0.8; tf.width = c.cell.width - 1.6; tf.height = c.cell.height - 1.6;
+          tf.multiline = true; tf.fontSize = 9; tf.value = d.info[f.key] ?? '';
+          doc.addField(tf);
+        },
+      }) });
     y = lastY(doc);
   }
   footer(doc, d.brand);

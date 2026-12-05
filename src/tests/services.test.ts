@@ -1089,6 +1089,14 @@ describe('mariages', () => {
     expect(q1c.data.lines[0]).toMatchObject({ label: 'Forfait photo journée', detail: '**Inclus :**\n• préparatifs\n• ==cérémonie==', rich: true });
     expect(q1c.data.lines[1].rich).toBeUndefined();
     expect(invoicePdf(q1c.data).length).toBeGreaterThan(1000);
+    // a quote made before the app, attached to a wedding without any line yet (empty draft holds the documents)
+    const idPre = await W.createWedding({ partner1: 'Emma', partner2: 'Léo', date: '2027-08-20', services: 'photo' });
+    await expect(W.saveWeddingLines(idPre, [], '')).rejects.toThrow('vide');
+    const oPre = await W.saveWeddingLines(idPre, [], '', undefined, true);
+    const { addAttachment, listAttachments } = await import('../services/attachments');
+    await addAttachment(oPre, { name: 'devis-2025.pdf', bytes: new Uint8Array([37, 80, 68, 70]), kind: 'devis_anterieur' });
+    expect((await W.getWedding(idPre))!.order_id).toBe(oPre);
+    expect((await listAttachments(oPre)).map((a) => [a.name, a.kind])).toEqual([['devis-2025.pdf', 'devis_anterieur']]);
     const { weddingContract } = await import('../services/weddingDocs');
     expect((await weddingContract(id)).bytes.length).toBeGreaterThan(1000); // contract table with the rich line
     expect(q.data.instalments?.[1].date).toBe('2027-06-12');

@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { RichEditor } from '../components/RichEditor';
 import { plainToRich } from '../lib/richText';
-import { CalendarHeart, FileDown, FileSignature, Mail, Plus, Save, Trash2 } from 'lucide-react';
+import { addAttachment, guessKind } from '../services/attachments';
+import { pickFiles } from '../lib/files';
+import { readSheetPdf } from '../services/weddingSheetRead';
+import { SHEET_LABEL } from '../lib/weddingSheetImport';
+import { CalendarHeart, FileDown, FileSignature, FileUp, Mail, Paperclip, Plus, Save, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderAttachments } from '../components/OrderAttachments';
 import { ALBUM_STEPS, createWedding, coupleName, deadlines, deleteWedding, getWedding, listWeddings, refreshSchedule, saveWeddingLines, setWeddingInfo, signWedding, updateWedding, weddingCart,
@@ -19,6 +23,7 @@ import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { todayIso, uid } from '../lib/ids';
 import { act } from '../lib/act';
+import { toast } from 'sonner';
 import { one } from '../services/base';
 
 const STATUS_TONE: Record<WeddingStatus, 'neutral' | 'gold' | 'green' | 'amber'> = { devis: 'amber', signe: 'gold', livre: 'green', annule: 'neutral' };
@@ -198,7 +203,18 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
             <Field label="Remarques (imprimées sur le devis)"><RichEditor value={notes} minRows={6} placeholder="Texte libre : déroulé de la journée, conditions particulières… Gras, italique, surligné et sauts de ligne sont repris sur le PDF." onChange={setNotes} /></Field>
           </div>
         </Card>
-        {w.order_id && signed && <OrderAttachments orderId={w.order_id} />}
+        {w.order_id ? <OrderAttachments orderId={w.order_id} onChange={reload} />
+          : <Card><CardHeader title={<span className="flex items-center gap-2"><Paperclip className="size-4 text-mist-400" />Pièces jointes</span>}
+              subtitle="Devis fait avant l’app, contrat signé, échanges e-mail…"
+              actions={<Button size="sm" icon={<Plus className="size-3.5" />} onClick={async () => {
+                const files = await pickFiles([], true);
+                if (!files.length) return;
+                if (await act(async () => {
+                  const orderId = await saveWeddingLines(w.id, items.filter((i) => i.productName.trim()), notes, undefined, true);
+                  for (const f of files) await addAttachment(orderId, { ...f, kind: guessKind(f.name, '') === 'devis_signe' ? 'devis_signe' : 'devis_anterieur' });
+                }, files.length > 1 ? `${files.length} documents ajoutés` : 'Document ajouté') !== undefined) { data.reload(); reload(); }
+              }}>Ajouter</Button>} />
+              <div className="px-5 py-4 text-[13px] text-mist-400">Ajoutez ici un devis déjà fait avant l’app (PDF, photo…) : il reste joint au mariage.</div></Card>}
       </div>
       <div className="space-y-5">
         <Card>
@@ -246,16 +262,53 @@ function InfoTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
   const [info, setInfo] = useState<Record<string, string>>(() => (w.info ? JSON.parse(w.info) : {}));
   const dirty = JSON.stringify(info) !== (w.info ?? '{}');
   const pdf = (blank: boolean) => act(async () => { const s = await weddingSheet(w.id, blank); return saveFile(s.name, s.bytes, PDF_FILTER); }, 'PDF enregistré');
+  const [imp, setImp] = useState<{ name: string; values: Record<string, string>; how: string; pick: Record<string, boolean> } | null>(null);
+  const importSheet = async () => {
+    const [f] = await pickFiles([{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!f) return;
+    const r = await act(() => readSheetPdf(f.bytes));
+    if (!r) return;
+    if (r.how === 'rien') { toast.error('Aucune rubrique reconnue dans ce PDF (fiche scannée ou autre modèle ?) : saisissez-la à la main.'); return; }
+    setImp({ name: f.name, values: r.values, how: r.how, pick: Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v !== (info[k] ?? '')])) });
+  };
+  const applyImport = () => {
+    if (!imp) return;
+    const next = { ...info };
+    for (const [k, v] of Object.entries(imp.values)) if (imp.pick[k]) next[k] = v;
+    setInfo(next); setImp(null);
+    toast.success('Fiche importée : vérifiez, corrigez si besoin puis Enregistrer.');
+  };
   return (
     <div className="space-y-5 animate-fade">
       <Card className="flex flex-wrap items-center gap-3 px-5 py-4 text-[13px]">
         <span className="text-mist-300">Fiche de renseignements : {w.info_sent_at ? <>envoyée le {fmtDate(w.info_sent_at)}</> : 'pas encore envoyée'}{w.info_received_at && <> · reçue / saisie le {fmtDate(w.info_received_at)}</>}</span>
         <div className="flex-1" />
         <Button variant="gold" icon={<Mail className="size-4" />} disabled={!w.email} onClick={() => act(() => emailWeddingInfo(w.id).then((h) => { reload(); return h; }), (h) => (h === 'mail' ? 'Fiche prête dans Mail' : 'Fiche enregistrée — joignez-la au message'))}>Envoyer la fiche à compléter</Button>
+        <Button icon={<FileUp className="size-4" />} onClick={importSheet}>Importer une fiche remplie</Button>
         <Button icon={<FileDown className="size-4" />} onClick={() => pdf(true)}>Fiche à compléter (PDF)</Button>
         <Button icon={<FileDown className="size-4" />} onClick={() => pdf(false)}>Fiche du jour J (PDF)</Button>
         <Button variant="gold" icon={<Save className="size-4" />} disabled={!dirty} onClick={() => act(() => setWeddingInfo(w.id, info).then(reload), 'Fiche enregistrée')}>Enregistrer</Button>
       </Card>
+      {imp && (
+        <Modal open onClose={() => setImp(null)} size="lg" title="Importer la fiche remplie" subtitle={`${imp.name} — ${Object.keys(imp.values).length} rubrique(s) lue(s)${imp.how === 'texte' ? ' depuis le texte du PDF : vérifiez bien' : ''}. Cochez ce qui doit remplacer la fiche actuelle.`}
+          footer={<><Button variant="ghost" onClick={() => setImp(null)}>Annuler</Button><Button variant="gold" disabled={!Object.values(imp.pick).some(Boolean)} onClick={applyImport}>Reprendre dans la fiche</Button></>}>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+            {Object.entries(imp.values).map(([k, v]) => {
+              const cur = info[k] ?? '';
+              return (
+                <label key={k} className="flex cursor-pointer gap-3 rounded-lg border border-ink-700 px-3 py-2.5 hover:border-ink-600">
+                  <input type="checkbox" className="mt-1 accent-gold-500" checked={!!imp.pick[k]} onChange={(e) => setImp({ ...imp, pick: { ...imp.pick, [k]: e.target.checked } })} />
+                  <div className="min-w-0 flex-1 text-[13px]">
+                    <div className="text-mist-400">{SHEET_LABEL[k]}{cur === v ? ' · identique' : cur ? ' · remplace la saisie actuelle' : ''}</div>
+                    <div className="whitespace-pre-line text-mist-100">{v}</div>
+                    {cur && cur !== v && <div className="mt-1 whitespace-pre-line text-[12px] text-mist-500 line-through">{cur}</div>}
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
       {WEDDING_INFO.map((sec) => (
         <Card key={sec.title}>
           <CardHeader title={sec.title} />

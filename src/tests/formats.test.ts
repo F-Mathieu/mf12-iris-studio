@@ -232,3 +232,31 @@ describe('texte mis en forme (devis mariage)', async () => {
     expect(lines[lines.length - 1].some((s) => s.h && s.text === 'fin')).toBe(true);
   });
 });
+
+describe('fiche de renseignements mariage : PDF remplissable et import', async () => {
+  const { weddingSheetPdf } = await import('../lib/weddingPdf');
+  const { extractPdf, readSheet, fromText } = await import('../lib/weddingSheetImport');
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const brand = { name: 'MF/1.2', tagline: '', color: [180, 150, 90] as [number, number, number] } as never;
+  const info = { noms: 'Julie Martin et Tom Durand', civile: 'Mairie de Lyon 2e, 14 h 30', temoins: 'Léa : 06 11 22 33 44\nMarc : 06 55 66 77 88', groupes: 'Famille de Julie\nFamille de Tom\nAmis' };
+  const base = { brand, couple: 'Julie & Tom', date: '2027-06-12', location: 'Château X', services: 'Photo + vidéo', video: true, contact: null };
+  it('la fiche à compléter contient une case par rubrique, relue à l’import (valeurs exactes)', async () => {
+    const bytes = weddingSheetPdf({ ...base, info }, true);
+    const x = await extractPdf(pdfjs as never, bytes);
+    expect(x.annotations.filter((a) => a.fieldName?.startsWith('mf12_')).length).toBeGreaterThan(25);
+    const r = readSheet(x.annotations, x.items);
+    expect(r.how).toBe('champs');
+    expect(r.values).toEqual(info);
+  });
+  it('fiche aplatie (texte seulement) : valeurs rattachées aux intitulés', async () => {
+    const bytes = weddingSheetPdf({ ...base, info }, false);
+    const x = await extractPdf(pdfjs as never, bytes);
+    expect(x.annotations.length).toBe(0);
+    const v = fromText(x.items);
+    expect(v.noms).toBe(info.noms);
+    expect(v.civile).toBe(info.civile);
+    expect(v.temoins).toBe(info.temoins);
+    expect(v.groupes).toBe(info.groupes);
+    expect(readSheet([], x.items).how).toBe('texte');
+  });
+});
