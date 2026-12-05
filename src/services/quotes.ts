@@ -40,11 +40,26 @@ export async function buildQuoteData(orderId: string, number: string): Promise<I
   const wedding = await one<{ id: string }>('SELECT id FROM weddings WHERE order_id=?', [orderId]);
   const remarks = wedding ? d?.cart.notes.trim() || null : null;
   return {
-    ...base, kind: 'devis', validUntil: addDays(base.date, days), quoteTerms: s.quote_terms || null, remarks,
+    ...base, kind: 'devis', validUntil: addDays(base.date, days), quoteTerms: s.quote_terms || null, remarks, deliveryNote: s.quote_delivery_note || null,
     sketches: d ? compositionSketches(d.cart, await singleVisualStyleIds()) : [],
     paid: 0, balance: base.total, payments: [],
     instalments: hasPlan(plan) ? schedule(base.total, plan).map((x) => ({ n: x.n, date: x.date, amount: x.amount_cents, paid: false })) : undefined,
   };
+}
+
+/**
+ * Preview before sending: the quote as it would be issued now, without consuming a number.
+ * If an identical valid quote exists, its number is shown (issuing would return it); otherwise « APERÇU ».
+ */
+export async function previewQuote(orderId: string): Promise<InvoiceData> {
+  const draft = await buildQuoteData(orderId, 'APERÇU');
+  if (!draft.lines.length) throw new Error('Le panier est vide.');
+  const [last] = await quotesOfOrder(orderId);
+  if (last && last.status !== 'refuse' && last.valid_until >= draft.date) {
+    const data: InvoiceData = JSON.parse(last.data);
+    if (fingerprint(data) === fingerprint(draft)) return data;
+  }
+  return draft;
 }
 
 /** Issues a quote (new number), or returns the latest one if its content is unchanged and it is still valid. */

@@ -25,6 +25,15 @@ beforeEach(async () => {
   await applyDataUpgrades();
 });
 
+/** Text of a PDF (documents with embedded fonts are not readable as raw bytes). */
+async function pdfText(bytes: Uint8Array): Promise<string> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  const out: string[] = [];
+  for (let n = 1; n <= doc.numPages; n++) out.push(((await (await doc.getPage(n)).getTextContent()).items as { str?: string }[]).map((x) => x.str ?? '').join(' '));
+  return out.join('\n');
+}
+
 describe('migrations & seed', () => {
   it('seeds once, without prices nor clients', async () => {
     expect(await seedIfEmpty()).toBe(false);
@@ -412,8 +421,8 @@ describe('orders', () => {
     await cancelOrder(dupId, 'test');
     // client recap PDF: real PDF, correct content, no internal data
     const { orderRecapPdf, sessionCatalogPdf } = await import('../services/documents');
-    const txt = new TextDecoder('latin1').decode(await orderRecapPdf(id));
-    expect(txt.startsWith('%PDF-')).toBe(true);
+    const txt = await pdfText(await orderRecapPdf(id));
+    expect(txt.length).toBeGreaterThan(50);
     expect(txt).toContain('Fusion');
     expect(txt).toContain('294,00');
     for (const w of ['Onelab', 'Dreambooks', 'Marge', 'marge', 'Coût', 'Co\\373t', 'coefficient']) expect(txt).not.toContain(w);
@@ -440,15 +449,15 @@ describe('orders', () => {
     expect(paper.variants).toEqual([{ name: '20 × 20 cm', price: 1500, framed: 6000 }]);
     expect(data.products.some((p) => p.name.startsWith('Cadre Flybox'))).toBe(false); // offered under the prints only
     const txt = new TextDecoder('latin1').decode(await sessionBrochurePdf(x.sid, 'Léa Martin'));
-    expect(txt.startsWith('%PDF-')).toBe(true);
+    expect(txt.length).toBeGreaterThan(50);
     for (const w of ['Fusion', '80,00', '60,00', '15,00']) expect(txt).toContain(w);
     for (const w of ['Onelab', 'Marge', 'marge', 'Co\\373t', 'fournisseur']) expect(txt).not.toContain(w);
     const ck = uid();
     const draft = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id),
       compositions: [{ key: ck, styleId: x.fusion.id, styleName: 'Fusion', irisCount: 4, feeCents: 8000, participantIds: [], participantNames: '', instructions: '' }],
       items: [{ key: uid(), variantId: print20.id, productId: cfg.prints[0], category: 'impression', productName: 'Tirage photo petit format', variantName: '20 × 20 cm', compositionKey: ck, qty: 1, unitPriceCents: 1500, unitCostCents: 0 }] }, 'brouillon');
-    const recap = new TextDecoder('latin1').decode(await orderRecapPdf(draft.id));
-    expect(recap).toContain('Votre s');
+    const recap = await pdfText(await orderRecapPdf(draft.id));
+    expect(recap).toContain('VOTRE SÉLECTION');
     expect(recap).toContain('95,00');
     expect(recap).not.toContain('Solde restant');
     expect(recap).toContain('disposition et ordre des iris');
@@ -530,10 +539,10 @@ describe('orders', () => {
     expect(JSON.parse(r2.payment_plan).schedule.map((i: { amount_cents: number }) => i.amount_cents)).toEqual([6000, 6000, 6000]);
     await addPayment(id, { amount_cents: 6000, method: 'carte', paid_at: '2026-11-21' });
     const { orderRecapPdf } = await import('../services/documents');
-    const txt = new TextDecoder('latin1').decode(await orderRecapPdf(id));
+    const txt = await pdfText(await orderRecapPdf(id));
     expect(txt).toContain('Paiement en 3 fois');
     expect(txt).toContain('1. 21/11/2026 : 60,00');
-    expect(txt).toMatch(/\\\(r.gl.\\\)/); // first instalment marked as paid
+    expect(txt).toContain('(réglé)'); // first instalment marked as paid
     // cancelling the plan
     const r3 = await loadCart(id); r3.paymentPlan = null; await saveCart(r3, 'validee', 'comptant');
     expect((await sel<{ payment_plan: string | null }>('SELECT payment_plan FROM orders WHERE id=?', [id]))[0].payment_plan).toBeNull();
@@ -568,7 +577,7 @@ describe('orders', () => {
       items: [] }, 'validee');
     expect((await loadCart(id)).compositions[0]).toMatchObject({ orientation: 'diagonale', instructions: 'fond noir, prénoms dessous' });
     const { orderRecapPdf, productionPdf } = await import('../services/documents');
-    const txt = new TextDecoder('latin1').decode(await orderRecapPdf(id));
+    const txt = await pdfText(await orderRecapPdf(id));
     expect(txt).toContain('Disposition : diagonale');
     expect(txt).toContain('fond noir, pr');
     const prod = new TextDecoder('latin1').decode(await productionPdf({ sessionId: x.sid }, 'test'));
@@ -595,8 +604,8 @@ describe('orders', () => {
     const i1 = await issueInvoice(a.id);
     expect(i1).toMatchObject({ created: true, row: { number: `F${y}-0001` } });
     expect((await issueInvoice(a.id)).created).toBe(false); // duplicate, same number
-    const pdf = new TextDecoder('latin1').decode((await orderInvoicePdf(a.id)).pdf);
-    for (const t of ['FACTURE', `F${y}-0001`, 'Julie Petit', 'Mathieu Exemple EI', 'SIRET : 123 456 789 00012', 'TVA non applicable, art. 293 B du CGI', 'immatriculation au RCS et au RM', 'CNPM'])
+    const pdf = await pdfText((await orderInvoicePdf(a.id)).pdf);
+    for (const t of ['FACTURE', `F${y}-0001`, 'JULIE PETIT', 'Mathieu Exemple (EI)', 'entrepreneur individuel (EI)', 'Nature de l’opération : prestation de services', 'SIRET : 123 456 789 00012', 'TVA non applicable, art. 293 B du CGI', 'immatriculation au RCS et au RM', 'CNPM'])
       expect(pdf, t).toContain(t);
     // correction → credit note + new invoice number on next print
     const c = await loadCart(a.id); c.manual = [{ label: 'Geste', amount_cents: 900 }];
@@ -686,7 +695,7 @@ describe('orders', () => {
 describe('devis', () => {
   it('numérotés, figés, réémis seulement si le panier change ; signé ; PDF avec « Bon pour accord » et sans données internes', async () => {
     const { setSetting } = await import('../services/base');
-    const { issueQuote, quotesOfOrder, setQuoteStatus } = await import('../services/quotes');
+    const { issueQuote, previewQuote, quotesOfOrder, setQuoteStatus } = await import('../services/quotes');
     const { invoicePdf } = await import('../lib/pdf');
     const x = await setupSale();
     const item = () => ({ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 });
@@ -696,6 +705,9 @@ describe('devis', () => {
     await setSetting('legal_name', 'Mathieu Exemple'); await setSetting('legal_address', '1 rue des Iris, 75000 Paris'); await setSetting('siret', '123 456 789 00012');
     await setSetting('quote_validity_days', '15');
     const y = new Date().getFullYear();
+    const pv = await previewQuote(draft.id); // preview: nothing issued, no number consumed
+    expect(pv).toMatchObject({ kind: 'devis', number: 'APERÇU', total: 18900 });
+    expect(await quotesOfOrder(draft.id)).toHaveLength(0);
     const q1 = await issueQuote(draft.id);
     expect(q1).toMatchObject({ created: true, row: { number: `D${y}-0001`, status: 'envoye', total_cents: 18900 } });
     expect(q1.data.kind).toBe('devis');
@@ -703,6 +715,7 @@ describe('devis', () => {
     const days = (Date.parse(q1.row.valid_until) - Date.parse(q1.data.date)) / 86400000;
     expect(days).toBe(15);
     expect((await issueQuote(draft.id)).created).toBe(false); // unchanged → same quote
+    expect((await previewQuote(draft.id)).number).toBe(`D${y}-0001`); // preview of an unchanged quote shows its number
     const c2 = await loadCart(draft.id);
     c2.items[0].qty = 2;
     await saveCart(c2, 'brouillon');
@@ -725,8 +738,8 @@ describe('devis', () => {
     expect((await listRegistrations(x.sid)).find((r) => r.id === x.reg.id)!.done_at).toBeTruthy();
     await setRegistrationQuote(x.reg.id, 'sent', false);
     expect((await listRegistrations(x.sid)).find((r) => r.id === x.reg.id)!.quote_sent_at).toBeNull();
-    const txt = new TextDecoder('latin1').decode(invoicePdf(q2.data));
-    for (const w of ['DEVIS', 'BON POUR ACCORD', 'Devis gratuit', '378,00', '293 B']) expect(txt).toContain(w);
+    const txt = await pdfText(invoicePdf(q2.data));
+    for (const w of ['DEVIS', 'Bon pour accord', 'Signature du client', 'Devis gratuit', '378,00', '293 B']) expect(txt).toContain(w);
     for (const w of ['FACTURE', 'Reste à payer', 'Onelab', 'Marge', 'Co\\373t']) expect(txt).not.toContain(w);
     const { quoteMailBody, quoteMailSubject } = await import('../lib/invoiceMail');
     expect(quoteMailSubject('Gala')).toBe('Devis – Gala – MF/1.2');

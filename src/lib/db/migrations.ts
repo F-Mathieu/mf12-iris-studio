@@ -528,6 +528,8 @@ CREATE INDEX idx_phone_events_date ON phone_events(date);
 `,
   // 40 — description mise en forme d'une ligne de commande (devis mariage : titre + description)
   `ALTER TABLE order_items ADD COLUMN description TEXT;`,
+  // 41 — adresse postale du client (facultative), imprimée sur les devis et factures
+  `ALTER TABLE families ADD COLUMN address TEXT;`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

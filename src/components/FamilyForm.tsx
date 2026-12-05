@@ -36,6 +36,7 @@ export function FamilyForm({ open, familyId, onClose, onSaved, title, extra, sub
         <Field label="Prénom du contact"><Input value={f.contact_first_name ?? ''} onChange={(e) => setF({ ...f, contact_first_name: e.target.value })} /></Field>
         <Field label="Téléphone"><Input value={f.phone ?? ''} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="E-mail"><Input type="email" value={f.email ?? ''} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label="Adresse postale" hint="Facultative — imprimée sur les devis et factures." className="col-span-2"><Textarea rows={2} value={f.address ?? ''} placeholder={'3 rue des Lilas\n88000 Épinal'} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
         <Field label="Notes" className="col-span-2"><Textarea rows={2} value={f.notes ?? ''} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       </div>
       {extra}

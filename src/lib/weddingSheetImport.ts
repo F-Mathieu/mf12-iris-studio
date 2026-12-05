@@ -8,8 +8,9 @@
 import { WEDDING_INFO } from './weddingTexts';
 
 export const SHEET_FIELD_PREFIX = 'mf12_';
-/** Left column of the sheet table: 14 mm margin + 70 mm label column (in PDF points). */
-const VALUE_X = (14 + 70) * 72 / 25.4 - 4;
+/** Text starting right of this x (pt) is an answer: labels start near the left margin (14–20 mm),
+ *  answers after the 70 mm label column (≥ 86 mm), whatever the sheet's design version. */
+const VALUE_X = 60 * 72 / 25.4;
 const FOOTER_Y = 22 * 72 / 25.4;
 
 export interface SheetAnnotation { fieldName?: string; fieldValue?: unknown }

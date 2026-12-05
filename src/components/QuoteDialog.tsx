@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Check, FileDown, FileSignature, Mail, RotateCcw, X } from 'lucide-react';
+import { Check, Eye, FileDown, FileSignature, Mail, RotateCcw, X } from 'lucide-react';
 import { Badge, Button, Empty, IconButton, Input, Modal, useAsync } from './ui';
-import { issueQuote, markQuoteOnRegistration, quotesOfOrder, setQuoteStatus, QUOTE_STATUS, type QuoteRow } from '../services/quotes';
+import { issueQuote, markQuoteOnRegistration, previewQuote, quotesOfOrder, setQuoteStatus, QUOTE_STATUS, type QuoteRow } from '../services/quotes';
 import { batch } from '../services/base';
 import { emailQuote } from '../services/mail';
 import { getOrderDetail } from '../services/orders';
@@ -11,6 +11,7 @@ import { eur } from '../lib/money';
 import { fmtDate, slug } from '../lib/format';
 import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
+import { PdfViewer } from './PdfViewer';
 
 /**
  * Devis of an order: issue (frozen, numbered) → download / e-mail → mark signed or refused.
@@ -38,10 +39,18 @@ export function QuoteDialog({ orderId, prepare, onClose }: { orderId: string | n
     }, (x) => `${x.q.created ? `Devis ${x.q.row.number} établi` : `Devis ${x.q.row.number} inchangé (même contenu)`}${x.how === 'mail' ? ' — e-mail prêt dans Mail' : x.how === 'fallback' ? ' — PDF enregistré, joignez-le au message' : ''}`);
     if (r) quotes.reload();
   };
+  const [preview, setPreview] = useState<Uint8Array | null>(null);
+  const showPreview = () => act(async () => {
+    const oid = (prepare ? await prepare() : null) ?? id;
+    if (!oid) throw new Error('Le panier est vide : ajoutez au moins une création.');
+    setId(oid);
+    setPreview(invoicePdf(await previewQuote(oid)));
+  });
   const latest = quotes.data?.[0];
   return (
     <Modal open onClose={onClose} size="lg" title="Devis" subtitle="Numéroté et figé à l’émission. Le client le retourne daté et signé avec « Bon pour accord ». Un nouveau devis n’est créé que si le panier a changé."
       footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button>
+        <Button icon={<Eye className="size-4" />} onClick={showPreview}>Aperçu</Button>
         <Button icon={<FileDown className="size-4" />} onClick={() => issue(false)}>Établir le devis (PDF)</Button>
         <Button variant="gold" icon={<Mail className="size-4" />} onClick={() => issue(true)}>Établir et envoyer par e-mail</Button></>}>
       {!quotes.data?.length ? <Empty icon={<FileSignature className="size-5" />} title="Aucun devis pour cette sélection" text="Établissez-le à partir du panier actuel." /> : (
@@ -69,6 +78,8 @@ export function QuoteDialog({ orderId, prepare, onClose }: { orderId: string | n
       {latest?.status === 'envoye' && (
         <div className="mt-3 flex items-center gap-2 text-[12.5px] text-mist-400">Date de signature : <Input type="date" className="h-8 w-40" value={signDate} onChange={(e) => setSignDate(e.target.value)} /></div>
       )}
+      {preview && <PdfViewer bytes={preview} title="Aperçu du devis — rien n’est envoyé ni numéroté" onClose={() => setPreview(null)}
+        actions={<Button size="sm" variant="gold" icon={<Mail className="size-3.5" />} onClick={() => { setPreview(null); void issue(true); }}>Établir et envoyer</Button>} />}
       {latest?.status === 'signe' && <div className="mt-3 text-[12.5px] text-gold-300">Devis signé : validez maintenant la commande pour figer les prix et lancer la production.</div>}
     </Modal>
   );

@@ -1,6 +1,7 @@
 /** Local PDF generation (jsPDF). Client documents NEVER include costs, suppliers or margins. */
-import { flowRich, richColumnHooks } from './richPdf';
-import { plainToRich, richToPlain } from './richText';
+import { salesDocPdf } from './salesDocPdf';
+import { docTheme, MUTED, pageChrome, pageFooter, SANS, TEXT, useFonts } from './pdfTheme';
+import { plainToRich } from './richText';
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { eur } from './money';
@@ -12,7 +13,7 @@ export const GOLD: [number, number, number] = [184, 155, 104];
 export const INK: [number, number, number] = [20, 20, 22];
 export const GREY: [number, number, number] = [110, 110, 115];
 
-export interface Brand { name: string; tagline?: string; contact?: string; email?: string; phone?: string; website?: string; address?: string }
+export interface Brand { name: string; tagline?: string; contact?: string; email?: string; phone?: string; website?: string; address?: string; siret?: string }
 
 export function header(doc: jsPDF, brand: Brand, title: string, subtitle?: string) {
   const w = doc.internal.pageSize.getWidth();
@@ -52,6 +53,29 @@ export const tableStyle = {
   alternateRowStyles: { fillColor: [248, 247, 244] as [number, number, number] },
   margin: { left: 14, right: 14, top: 36, bottom: 20 },
 };
+/* ------------------------------------------------------------ documents clients : design MF/1.2 (pdfTheme) */
+/** New client document: page background, logo block, title cartouche (+ subtitle), frame on every page. */
+export function clientDoc(brand: Brand, title: string, subtitle?: string): jsPDF {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  useFonts(doc);
+  pageChrome(doc, title.toUpperCase(), true, brand.name);
+  if (subtitle) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...TEXT); doc.text(subtitle, 190, 32, { align: 'right' }); }
+  const add = doc.addPage.bind(doc);
+  (doc as unknown as { addPage: () => jsPDF }).addPage = () => { add(); pageChrome(doc, title.toUpperCase(), false, brand.name); doc.setFont(SANS, 'normal'); return doc; };
+  doc.setFont(SANS, 'normal'); doc.setTextColor(...TEXT);
+  return doc;
+}
+/** Tables of client documents: Montserrat, header in the theme colour, inside the frame. */
+export const clientTable = () => ({
+  ...tableStyle,
+  styles: { ...tableStyle.styles, font: SANS, textColor: TEXT },
+  headStyles: { ...tableStyle.headStyles, fillColor: docTheme().color },
+  alternateRowStyles: { fillColor: [250, 250, 250] as [number, number, number] },
+  margin: { left: 18, right: 18, top: 22, bottom: 26 },
+});
+/** Footer of client documents: e-mail, SIRET, page numbers. */
+export const clientFooter = (doc: jsPDF, brand: Brand, ref?: string) => pageFooter(doc, { email: brand.email, siret: brand.siret, ref });
+
 /** Rows whose designation is rich text (title in bold + formatted description), keyed by row index. */
 export function richLineMap(lines: { label: string; detail?: string; rich?: boolean }[]): Map<number, string> {
   const m = new Map<number, string>();
@@ -83,60 +107,59 @@ export interface RecapData {
   sketches?: CompositionSketch[];
 }
 export function clientRecapPdf(d: RecapData): Uint8Array {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  header(doc, d.brand, d.draft ? 'Votre sélection' : 'Récapitulatif de commande', `N° ${d.number} — ${fmtDate(d.date)}`);
+  const doc = clientDoc(d.brand, d.draft ? 'Votre sélection' : 'Récapitulatif', `N° ${d.number} — ${fmtDate(d.date)}`);
   doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold'); doc.text(d.family, 14, 42);
-  doc.setFont('helvetica', 'normal'); doc.setTextColor(...GREY);
-  doc.text([d.contact ? `Contact : ${d.contact}` : '', `Séance : ${d.session}`, d.draft ? 'Proposition — non contractuelle' : `Statut : ${d.status}`].filter(Boolean), 14, 48);
-  doc.setTextColor(...INK);
+  doc.setFont(SANS, 'bold'); doc.text(d.family, 18, 52);
+  doc.setFont(SANS, 'normal'); doc.setTextColor(...MUTED);
+  doc.text([d.contact ? `Contact : ${d.contact}` : '', `Séance : ${d.session}`, d.draft ? 'Proposition — non contractuelle' : `Statut : ${d.status}`].filter(Boolean), 18, 58);
+  doc.setTextColor(...TEXT);
   // creations chosen, illustrated with the style's example
-  let startY = 64;
+  let startY = 74;
   const pics = d.compositions.filter((c) => c.image).slice(0, 5);
   if (pics.length) {
     const sz = 30;
     pics.forEach((c, i) => {
-      const x = 14 + i * (sz + 6);
-      try { doc.addImage(c.image!, 'JPEG', x, 62, sz, sz, undefined, 'FAST'); } catch { /* skip */ }
-      doc.setFontSize(7.8); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(`${c.style} · ${c.iris} iris`, sz + 4)[0], x, 96);
-      doc.setFont('helvetica', 'normal');
+      const x = 18 + i * (sz + 6);
+      try { doc.addImage(c.image!, 'JPEG', x, 72, sz, sz, undefined, 'FAST'); } catch { /* skip */ }
+      doc.setFontSize(7.8); doc.setFont(SANS, 'bold'); doc.text(doc.splitTextToSize(`${c.style} · ${c.iris} iris`, sz + 4)[0], x, 106);
+      doc.setFont(SANS, 'normal');
     });
-    doc.setFontSize(7); doc.setTextColor(...GREY); doc.text('Visuels d’exemple : votre création sera réalisée avec vos propres iris.', 14, 101); doc.setTextColor(...INK);
-    startY = 106;
+    doc.setFontSize(7); doc.setTextColor(...MUTED); doc.text('Visuels d’exemple : votre création sera réalisée avec vos propres iris.', 18, 111); doc.setTextColor(...TEXT);
+    startY = 116;
   }
   const body: RowInput[] = [];
   for (const c of d.compositions) {
     body.push([{ content: `Création ${c.style} — ${c.iris} iris${c.participants ? ` (${c.participants})` : ''}`, styles: { fontStyle: 'bold' } }, '1', eur(c.fee), eur(c.fee)]);
     const extra = [c.orientation ? `Disposition : ${c.orientation}` : '', c.instructions ? `Souhaits : ${c.instructions}` : ''].filter(Boolean).join('\n');
-    if (extra) body.push([{ content: extra, colSpan: 4, styles: { fontStyle: 'italic', textColor: GREY, fontSize: 8.5 } }]);
+    if (extra) body.push([{ content: extra, colSpan: 4, styles: { fontStyle: 'italic', textColor: MUTED, fontSize: 8.5 } }]);
     for (const i of c.items) body.push([`    ${i.name}`, String(i.qty), eur(i.unit), eur(i.unit * i.qty)]);
   }
   for (const i of d.looseItems) body.push([i.name, String(i.qty), eur(i.unit), eur(i.unit * i.qty)]);
-  autoTable(doc, { ...tableStyle, startY, head: [['Désignation', 'Qté', 'Prix unitaire', 'Total']], body,
+  autoTable(doc, { ...clientTable(), startY, head: [['Désignation', 'Qté', 'Prix unitaire', 'Total']], body,
     columnStyles: { 1: { halign: 'center', cellWidth: 16 }, 2: { halign: 'right', cellWidth: 30 }, 3: { halign: 'right', cellWidth: 30 } } });
   const tot: RowInput[] = [['Sous-total', eur(d.subtotal)], ...d.discounts.map((x) => [x.label, `- ${eur(x.amount)}`]),
     [{ content: 'Total', styles: { fontStyle: 'bold', fontSize: 11 } }, { content: eur(d.total), styles: { fontStyle: 'bold', fontSize: 11 } }],
     ...(d.draft ? [] : [['Déjà réglé', eur(d.paid)], [{ content: 'Solde restant', styles: { fontStyle: 'bold' } }, { content: eur(d.total - d.paid), styles: { fontStyle: 'bold' } }]] as RowInput[])];
-  autoTable(doc, { ...tableStyle, startY: lastY(doc) + 4, body: tot, theme: 'plain', margin: { left: 110, right: 14 }, columnStyles: { 1: { halign: 'right' } } });
+  autoTable(doc, { ...clientTable(), startY: lastY(doc) + 4, body: tot, theme: 'plain', margin: { left: 110, right: 18 }, columnStyles: { 1: { halign: 'right' } } });
   let y = lastY(doc) + 8;
   doc.setFontSize(9.5);
   if (d.draft) {
-    doc.setTextColor(...GREY);
-    doc.text(doc.splitTextToSize('Récapitulatif de votre sélection, à titre indicatif : la commande est confirmée à sa validation. Toutes les créations, supports et formats proposés sont présentés dans la brochure des offres.', 182), 14, y);
-    doc.setTextColor(...INK); y += 10;
+    doc.setTextColor(...MUTED);
+    doc.text(doc.splitTextToSize('Récapitulatif de votre sélection, à titre indicatif : la commande est confirmée à sa validation. Toutes les créations, supports et formats proposés sont présentés dans la brochure des offres.', 174), 18, y);
+    doc.setTextColor(...TEXT); y += 10;
   } else
-  doc.text(`Règlement : ${d.paymentStatus}${d.dueDate ? ` — échéance prévue le ${fmtDate(d.dueDate)}` : ''}`, 14, y);
-  if (d.payments.length) { y += 5; doc.setTextColor(...GREY); doc.text(d.payments.map((p) => `${fmtDate(p.date)} · ${p.method} · ${eur(p.amount)}`), 14, y); y += d.payments.length * 4.2; doc.setTextColor(...INK); }
+  doc.text(`Règlement : ${d.paymentStatus}${d.dueDate ? ` — échéance prévue le ${fmtDate(d.dueDate)}` : ''}`, 18, y);
+  if (d.payments.length) { y += 5; doc.setTextColor(...MUTED); doc.text(d.payments.map((p) => `${fmtDate(p.date)} · ${p.method} · ${eur(p.amount)}`), 18, y); y += d.payments.length * 4.2; doc.setTextColor(...TEXT); }
   if (d.instalments?.length) {
-    y += 7; doc.setFont('helvetica', 'bold'); doc.text(`Paiement en ${d.instalments.length} fois`, 14, y); doc.setFont('helvetica', 'normal');
+    y += 7; doc.setFont(SANS, 'bold'); doc.text(`Paiement en ${d.instalments.length} fois`, 18, y); doc.setFont(SANS, 'normal');
     d.instalments.forEach((x) => { y += 4.6; doc.text(`${x.n}. ${fmtDate(x.date)} : ${eur(x.amount)}${x.paid ? ' (réglé)' : ''}`, 18, y); });
   }
-  if (d.notes) { y += 6; doc.setFontSize(8.5); doc.text(doc.splitTextToSize(`Notes : ${d.notes}`, 180), 14, y); y += 6; }
-  if (d.sketches?.length) { y = sketchesBlock(doc, y + 6, d.sketches, { bottom: 30 }); doc.setFontSize(9.5); doc.setTextColor(...INK); }
+  if (d.notes) { y += 6; doc.setFontSize(8.5); doc.text(doc.splitTextToSize(`Notes : ${d.notes}`, 174), 18, y); y += 6; }
+  if (d.sketches?.length) { y = sketchesBlock(doc, y + 6, d.sketches, { bottom: 30 }); doc.setFontSize(9.5); doc.setTextColor(...TEXT); }
   y = Math.max(y + 10, lastY(doc) + 30);
-  doc.setFontSize(7.5); doc.setTextColor(...GREY);
-  doc.text('TVA non applicable, art. 293 B du CGI. Les visuels présentés lors de la séance sont des exemples de réalisations ; vos créations seront réalisées à partir de vos propres iris.', 14, Math.min(y, 275), { maxWidth: 182 });
-  footer(doc, d.brand);
+  doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+  doc.text('TVA non applicable, art. 293 B du CGI. Les visuels présentés lors de la séance sont des exemples de réalisations ; vos créations seront réalisées à partir de vos propres iris.', 18, Math.min(y, 262), { maxWidth: 174 });
+  clientFooter(doc, d.brand, d.number);
   return out(doc);
 }
 
@@ -251,111 +274,9 @@ export function supplierOrderPdf(brand: Brand, supplier: string, ref: string | n
 /* ------------------------------------------------------------ invoice / credit note (official) */
 
 /** Official invoice (facture) or credit note (avoir) for a micro-entrepreneur en franchise de TVA. */
+/** Devis / facture / avoir : design MF/1.2 et mentions obligatoires (lib/salesDocPdf.ts). */
 export function invoicePdf(d: InvoiceData): Uint8Array {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const W = doc.internal.pageSize.getWidth();
-  const avoir = d.kind === 'avoir', devis = d.kind === 'devis';
-  // Seller block
-  doc.setTextColor(...GOLD); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text(d.seller.tradeName, 14, 20);
-  doc.setTextColor(...INK); doc.setFontSize(9.5);
-  doc.text(`${d.seller.legalName} ${d.seller.status}`.trim(), 14, 27);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8);
-  const sellerLines = [
-    ...doc.splitTextToSize(d.seller.address, 85) as string[],
-    `SIRET : ${d.seller.siret}`, d.seller.registration,
-    ...(d.seller.ape ? [`Code APE : ${d.seller.ape}`] : []),
-    [d.seller.phone, d.seller.email].filter(Boolean).join(' · '),
-    ...(d.seller.website ? [d.seller.website] : []),
-  ].filter(Boolean);
-  doc.text(sellerLines, 14, 32);
-  // Title block
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
-  doc.text(devis ? 'DEVIS' : avoir ? 'AVOIR' : 'FACTURE', W - 14, 20, { align: 'right' });
-  doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-  const meta = devis
-    ? [`N° ${d.number}`, `Date : ${fmtDate(d.date)}`, `Valable jusqu’au : ${fmtDate(d.validUntil)}`, `Réf. sélection : ${d.order.number}`]
-    : [`N° ${d.number}`, `Date : ${fmtDate(d.date)}`, `Date de la vente : ${fmtDate(d.saleDate)}`, `Commande : ${d.order.number}`];
-  if (d.ref) meta.push(`Annule la facture ${d.ref.number} du ${fmtDate(d.ref.date)}`);
-  doc.text(meta, W - 14, 27, { align: 'right' });
-  // Client block
-  const cy = Math.max(32 + sellerLines.length * 3.9, 50) + 4;
-  doc.setDrawColor(225, 225, 228); doc.setFillColor(248, 247, 244); doc.roundedRect(W - 96, cy, 82, 22, 2, 2, 'FD');
-  doc.setFontSize(8); doc.setTextColor(...GREY); doc.text('CLIENT', W - 92, cy + 6);
-  doc.setFontSize(11); doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(d.client.name, W - 92, cy + 12);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GREY);
-  doc.text([d.client.phone, d.client.email].filter(Boolean).join(' · '), W - 92, cy + 17.5);
-  doc.setTextColor(...INK); doc.setFontSize(9); doc.text(`Séance : ${d.order.session}`, 14, cy + 12);
-  // Lines
-  const body: RowInput[] = d.lines.map((l) => [
-    { content: l.detail ? `${l.label}\n${l.rich ? richToPlain(l.detail) : l.detail}` : l.label }, String(l.qty), eur(l.unit), eur(l.total),
-  ]);
-  const rich = richLineMap(d.lines);
-  for (const x of d.discounts) body.push([{ content: x.label, styles: { textColor: [46, 125, 79] } }, '', '', avoir ? `+ ${eur(Math.abs(x.amount))}` : `- ${eur(x.amount)}`]);
-  autoTable(doc, { ...tableStyle, startY: cy + 28, head: [['Désignation', 'Qté', 'Prix unitaire', 'Montant']], body,
-    columnStyles: { 1: { halign: 'center', cellWidth: 14 }, 2: { halign: 'right', cellWidth: 28 }, 3: { halign: 'right', cellWidth: 28 } },
-    margin: { left: 14, right: 14, top: 20, bottom: 30 },
-    ...(rich.size && { rowPageBreak: 'avoid' as const, ...richColumnHooks(doc, rich, W - 28 - 14 - 28 - 28, INK) }) });
-  const tot: RowInput[] = [['Total brut', eur(d.subtotal)]];
-  if (d.discount) tot.push(['Remises', `- ${eur(Math.abs(d.discount))}`]);
-  tot.push([{ content: avoir ? 'Total de l’avoir' : devis ? 'Total' : 'Total à payer', styles: { fontStyle: 'bold', fontSize: 11 } }, { content: eur(d.total), styles: { fontStyle: 'bold', fontSize: 11 } }]);
-  if (!avoir && !devis) {
-    tot.push(['Déjà réglé', eur(d.paid)]);
-    tot.push([{ content: d.balance > 0 ? 'Reste à payer' : 'Facture acquittée', styles: { fontStyle: 'bold' } }, { content: eur(d.balance), styles: { fontStyle: 'bold' } }]);
-  }
-  autoTable(doc, { ...tableStyle, startY: lastY(doc) + 3, body: tot, theme: 'plain', margin: { left: 112, right: 14 }, columnStyles: { 1: { halign: 'right' } } });
-  let y = lastY(doc) + 6;
-  doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.text('TVA non applicable, art. 293 B du CGI', 14, y); doc.setFont('helvetica', 'normal');
-  y += 6;
-  if (devis) {
-    if (d.remarks) {
-      doc.setFont('helvetica', 'bold'); doc.text('Remarques', 14, y); doc.setFont('helvetica', 'normal'); y += 2.5;
-      y = flowRich(doc, d.remarks, 14, y, 182, INK) + 6;
-      doc.setFontSize(9); doc.setTextColor(...INK);
-      if (y > 255) { doc.addPage(); y = 20; } // keep payment terms off the footer
-    }
-    if (d.instalments?.length) {
-      doc.text(`Modalités de paiement — en ${d.instalments.length} fois :`, 14, y);
-      d.instalments.forEach((x) => { y += 4.5; doc.text(`${x.n}. ${fmtDate(x.date)} — ${eur(x.amount)}`, 18, y); }); y += 6;
-    }
-    if (d.seller.iban) { doc.text(`Règlement par virement possible : IBAN ${d.seller.iban}`, 14, y); y += 6; }
-    doc.text(`Devis gratuit, valable jusqu’au ${fmtDate(d.validUntil)}. Les prix indiqués sont fermes pendant cette durée.`, 14, y, { maxWidth: 182 }); y += 6;
-    if (d.quoteTerms) { doc.setFontSize(8.5); const t = doc.splitTextToSize(d.quoteTerms, 182); doc.text(t, 14, y); y += t.length * 4 + 2; doc.setFontSize(9); }
-  } else if (avoir) {
-    doc.text(doc.splitTextToSize(`Cet avoir annule la facture ${d.ref?.number}${d.reason ? ` — motif : ${d.reason}` : ''}.`, 182), 14, y); y += 6;
-  } else {
-    if (d.payments.length) { doc.text('Règlements reçus :', 14, y); d.payments.forEach((p) => { y += 4.5; doc.text(`${fmtDate(p.date)} — ${p.method} — ${eur(p.amount)}`, 18, y); }); y += 6; }
-    if (d.instalments?.length) {
-      doc.text(`Paiement en ${d.instalments.length} fois :`, 14, y);
-      d.instalments.forEach((x) => { y += 4.5; doc.text(`${x.n}. ${fmtDate(x.date)} — ${eur(x.amount)}${x.paid ? ' (réglé)' : ''}`, 18, y); }); y += 6;
-    } else if (d.balance > 0) { doc.text('Conditions de règlement : solde payable à réception de la facture.', 14, y); y += 6; }
-    if (d.seller.iban && d.balance > 0) { doc.text(`Règlement par virement : IBAN ${d.seller.iban}`, 14, y); y += 6; }
-  }
-  if (d.seller.terms) { doc.setFontSize(8.5); const t = doc.splitTextToSize(d.seller.terms, 182); doc.text(t, 14, y); y += t.length * 4; }
-  if (devis && d.sketches?.length) y = sketchesBlock(doc, y + 4, d.sketches, { bottom: 24 });
-  if (devis) {
-    // « Bon pour accord » box, signed and returned by the client
-    const H = doc.internal.pageSize.getHeight();
-    if (y + 52 > H - 22) { doc.addPage(); y = 24; }
-    y += 6;
-    const bx = W - 14 - 100;
-    doc.setDrawColor(...GOLD); doc.setLineWidth(0.5); doc.roundedRect(bx, y, 100, 46, 2, 2);
-    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text('BON POUR ACCORD', bx + 5, y + 7);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GREY);
-    doc.text(['Date :', '', 'Nom et prénom :', '', 'Signature, précédée de la mention manuscrite', '« Bon pour accord » :'], bx + 5, y + 14, { lineHeightFactor: 1.35 });
-    doc.setTextColor(...INK); doc.setFontSize(8.8);
-    doc.text(doc.splitTextToSize('Pour accepter ce devis, merci de le retourner daté et signé, avec la mention « Bon pour accord », avant la fin de sa validité (par e-mail : photo ou scan).', 72), 14, y + 6);
-  }
-  // Footer on every page
-  const n = doc.getNumberOfPages(), h = doc.internal.pageSize.getHeight();
-  for (let i = 1; i <= n; i++) {
-    doc.setPage(i); doc.setDrawColor(...GOLD); doc.setLineWidth(0.3); doc.line(14, h - 18, W - 14, h - 18);
-    doc.setFontSize(7.2); doc.setTextColor(...GREY);
-    const f = [`${d.seller.legalName} ${d.seller.status} — ${d.seller.tradeName} — SIRET ${d.seller.siret} — ${d.seller.registration} — TVA non applicable, art. 293 B du CGI`,
-      d.seller.mediator ? `Médiateur de la consommation : ${d.seller.mediator}` : ''].filter(Boolean);
-    doc.text(f, W / 2, h - 13.5, { align: 'center', maxWidth: W - 28 });
-    doc.text(`${d.number} — ${i} / ${n}`, W - 14, h - 6, { align: 'right' });
-  }
-  return out(doc);
+  return salesDocPdf(d);
 }
 
 /* ------------------------------------------------------------ livre des recettes (micro-entreprise) */

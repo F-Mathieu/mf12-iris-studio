@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PhoneAutoSync } from './PhoneCalendar';
+import { DocThemeLoader } from './DocThemeCard';
 import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift } from 'lucide-react';
 import { Button, Field, Modal, Select, useAsync, cx } from './ui';
 import { listSessions } from '../services/sessions';
@@ -47,6 +48,7 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-full">
       <PhoneAutoSync />
+      <DocThemeLoader />
       <aside className="flex w-[244px] shrink-0 flex-col border-r border-ink-700/70 bg-ink-900">
         <div className="drag-region h-9 shrink-0" />
         <div className="px-6 pb-6">

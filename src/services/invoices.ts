@@ -6,6 +6,7 @@
  *   the next print then issues a new invoice.
  */
 import { photosText } from '../lib/photos';
+import { refreshDocTheme } from './docTheme';
 import { isRichEmpty } from '../lib/richText';
 import { batch, getSetting, getSettings, insertStmt, nowIso, one, sel, uid } from './base';
 import { getOrderDetail, paymentLabel } from './orders';
@@ -27,8 +28,12 @@ export interface InvoiceData {
   remarks?: string | null;
   /** Devis: layout of each creation (numbered iris + names). */
   sketches?: CompositionSketch[];
-  seller: Seller; client: { name: string; phone?: string | null; email?: string | null };
+  seller: Seller; client: { name: string; phone?: string | null; email?: string | null; address?: string | null };
   order: { number: string; session: string };
+  /** Devis : délai de livraison imprimé en bas du cadre « Description » (Paramètres). */
+  deliveryNote?: string | null;
+  /** Moyens de paiement acceptés (Paramètres → Facturation). */
+  paymentInfo?: string | null;
   lines: InvoiceLine[]; discounts: { label: string; amount: number }[];
   subtotal: number; discount: number; total: number;
   paid: number; balance: number; payments: { date: string; method: string; amount: number }[];
@@ -40,6 +45,7 @@ export interface InvoiceRow { id: string; number: string; kind: 'facture' | 'avo
 export const REQUIRED_SELLER: [keyof Seller, string][] = [['legalName', 'Nom et prénom (entrepreneur)'], ['address', 'Adresse professionnelle'], ['siret', 'SIRET']];
 
 export async function sellerInfo(): Promise<Seller> {
+  await refreshDocTheme();
   const s = await getSettings();
   return {
     tradeName: s.business_name || 'MF/1.2', legalName: s.legal_name || '', status: s.legal_status || 'EI', address: s.legal_address || '',
@@ -64,6 +70,8 @@ export const activeInvoice = (orderId: string) =>
 export const listInvoices = () =>
   sel<InvoiceRow & { client: string }>("SELECT i.*, json_extract(i.data, '$.client.name') client FROM invoices i ORDER BY i.issued_at DESC, i.number DESC");
 
+export const DEFAULT_PAYMENT_INFO = 'Paiement par virement, chèque ou espèces.';
+
 /** Full name "Prénom Nom". */
 export const clientName = (first: string | null | undefined, last: string) => [first?.trim(), last.trim()].filter(Boolean).join(' ');
 
@@ -86,7 +94,8 @@ export async function buildInvoiceData(orderId: string, number: string): Promise
   const today = nowIso().slice(0, 10);
   return {
     kind: 'facture', number, date: today, saleDate: (o.validated_at ?? o.created_at).slice(0, 10),
-    seller: await sellerInfo(), client: { name: clientName(o.contact_first_name, o.family_name), phone: o.family_phone, email: o.family_email },
+    seller: await sellerInfo(), client: { name: clientName(o.contact_first_name, o.family_name), phone: o.family_phone, email: o.family_email, address: o.family_address || null },
+    paymentInfo: (await getSetting('payment_info')) ?? DEFAULT_PAYMENT_INFO,
     order: { number: o.number, session: o.session_name },
     lines, discounts: discounts.map((x) => ({ label: x.kind === 'auto' ? x.label : discountLabel({ label: x.label }), amount: x.amount_cents })),
     subtotal: o.subtotal_cents, discount: o.discount_cents, total: o.total_cents,

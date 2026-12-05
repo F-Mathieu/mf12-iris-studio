@@ -88,6 +88,15 @@ export async function emailWeddingQuote(id: string): Promise<{ how: MailResult; 
   return { how, number: q.row.number };
 }
 
+/** Quote PDF as it would be sent now (no number consumed). */
+export async function previewWeddingQuote(id: string): Promise<Uint8Array> {
+  const w = await need(id);
+  if (!w.order_id) throw new Error('Ajoutez d’abord les lignes du devis.');
+  const { previewQuote } = await import('./quotes');
+  const { invoicePdf } = await import('../lib/pdf');
+  return invoicePdf(await previewQuote(w.order_id));
+}
+
 /** The information sheet to fill, sent later (not with the quote). */
 export async function emailWeddingInfo(id: string): Promise<MailResult> {
   const w = await need(id);

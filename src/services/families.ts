@@ -44,6 +44,8 @@ export async function getFamily(id: string) {
 
 export interface FamilyInput {
   name: string; contact_first_name?: string | null; phone?: string | null; email?: string | null; notes?: string | null;
+  /** Adresse postale (devis / factures) ; non transmise = inchangée. */
+  address?: string | null;
   participants?: { id?: string; first_name: string; notes?: string | null; refs?: { id?: string; reference: string; file_path?: string | null; session_id?: string | null }[] }[];
 }
 
@@ -54,6 +56,7 @@ export function familyStmts(id: string | null, input: FamilyInput, existingParti
   const base = {
     name: input.name.trim(), contact_first_name: input.contact_first_name?.trim() || null,
     phone: input.phone?.trim() || null, email: input.email?.trim() || null, notes: input.notes?.trim() || null, updated_at: now,
+    ...(input.address !== undefined && { address: input.address?.trim() || null }),
   };
   const stmts: Stmt[] = [id ? updateStmt('families', fid, base) : insertStmt('families', { id: fid, ...base, created_at: now })];
   if (input.participants) {

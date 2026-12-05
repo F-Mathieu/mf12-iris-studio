@@ -1,4 +1,5 @@
 /** Gathers data for PDF documents (client documents only read sale prices). */
+import { refreshDocTheme } from './docTheme';
 import { taskPhotos } from './production';
 import { photosText } from '../lib/photos';
 import { getSettings, one, run, sel, setSetting } from './base';
@@ -21,8 +22,9 @@ import { parsePrintFrame } from './onelab';
 import { catalogPdf, clientRecapPdf, productionSheetPdf, type Brand, type CatalogData } from '../lib/pdf';
 
 export async function brand(): Promise<Brand> {
+  await refreshDocTheme();
   const s = await getSettings();
-  return { name: s.business_name || 'MF/1.2', tagline: s.tagline || 'Iris Studio', contact: s.contact_name, email: s.contact_email, phone: s.contact_phone, website: s.website, address: s.address };
+  return { name: s.business_name || 'MF/1.2', tagline: s.tagline || 'Iris Studio', contact: s.contact_name, email: s.contact_email, phone: s.contact_phone, website: s.website, address: s.address, siret: s.siret || undefined };
 }
 
 export async function orderRecapPdf(orderId: string) {

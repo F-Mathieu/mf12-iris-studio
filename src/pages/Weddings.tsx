@@ -6,13 +6,14 @@ import { addAttachment, guessKind } from '../services/attachments';
 import { pickFiles } from '../lib/files';
 import { readSheetPdf } from '../services/weddingSheetRead';
 import { SHEET_LABEL } from '../lib/weddingSheetImport';
-import { CalendarHeart, FileDown, FileSignature, FileUp, Mail, Paperclip, Plus, Save, Trash2 } from 'lucide-react';
+import { CalendarHeart, Eye, FileDown, FileSignature, FileUp, Mail, Paperclip, Plus, Save, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderAttachments } from '../components/OrderAttachments';
+import { PdfViewer } from '../components/PdfViewer';
 import { ALBUM_STEPS, createWedding, coupleName, deadlines, deleteWedding, getWedding, listWeddings, refreshSchedule, saveWeddingLines, setWeddingInfo, signWedding, updateWedding, weddingCart,
   WEDDING_SERVICES, WEDDING_STATUS, type AlbumStep, type WeddingInput, type WeddingRow, type WeddingServices, type WeddingStatus } from '../services/weddings';
 import { bookedOn } from '../services/agenda';
-import { emailWeddingInfo, emailWeddingQuote, weddingContract, weddingSheet } from '../services/weddingDocs';
+import { emailWeddingInfo, emailWeddingQuote, previewWeddingQuote, weddingContract, weddingSheet } from '../services/weddingDocs';
 import { listProducts, listVariants } from '../services/catalog';
 import { listSuppliers } from '../services/suppliers';
 import { pricingContext, type CartLine } from '../services/orders';
@@ -155,6 +156,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
   const [notes, setNotes] = useState('');
   const [pick, setPick] = useState('');
   const [signDate, setSignDate] = useState(todayIso());
+  const [preview, setPreview] = useState<Uint8Array | null>(null);
   useEffect(() => { if (data.data) { setItems(data.data.cart.items.map(splitTitle)); setNotes(data.data.cart.notes); } }, [data.data]);
   if (!data.data || !items) return <Loading />;
   const signed = data.data.cart.status === 'validee';
@@ -169,6 +171,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
     if (await act(() => saveWeddingLines(w.id, items.filter((i) => i.productName.trim()), notes, reason), 'Devis enregistré') !== undefined) { data.reload(); reload(); }
   };
   const ensureSaved = async () => { if (dirty || !w.order_id) { await saveWeddingLines(w.id, items.filter((i) => i.productName.trim()), notes); } };
+  const sendQuote = () => act(async () => { await ensureSaved(); const r = await emailWeddingQuote(w.id); data.reload(); reload(); setPreview(null); return r; }, (r) => `Devis ${r.number} + contrat${r.how === 'mail' ? ' prêts dans Mail' : ' enregistrés — joignez-les au message'}`);
   return (
     <div className="grid grid-cols-[1fr_340px] gap-5 animate-fade">
       <div className="space-y-5">
@@ -238,7 +241,11 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
           <CardHeader title="Devis & contrat" />
           <div className="space-y-2 px-5 py-4">
             <Button className="w-full" variant="gold" icon={<Mail className="size-4" />} disabled={!items.length || !w.email} title={w.email ? '' : 'Ajoutez l’e-mail des mariés (Modifier)'}
-              onClick={() => act(async () => { await ensureSaved(); const r = await emailWeddingQuote(w.id); data.reload(); reload(); return r; }, (r) => `Devis ${r.number} + contrat${r.how === 'mail' ? ' prêts dans Mail' : ' enregistrés — joignez-les au message'}`)}>Envoyer devis + contrat + CGV</Button>
+              onClick={sendQuote}>Envoyer devis + contrat + CGV</Button>
+            <Button className="w-full" icon={<Eye className="size-4" />} disabled={!items.length}
+              onClick={() => act(async () => { await ensureSaved(); setPreview(await previewWeddingQuote(w.id)); })}>Aperçu du devis</Button>
+            {preview && <PdfViewer bytes={preview} title="Aperçu du devis — rien n’est envoyé ni numéroté" onClose={() => setPreview(null)}
+              actions={<Button size="sm" variant="gold" icon={<Mail className="size-3.5" />} disabled={!w.email} onClick={sendQuote}>Envoyer devis + contrat + CGV</Button>} />}
             <Button className="w-full" icon={<FileDown className="size-4" />} disabled={!items.length}
               onClick={() => act(async () => { await ensureSaved(); const c = await weddingContract(w.id); return saveFile(c.name, c.bytes, PDF_FILTER); }, 'Contrat enregistré')}>Contrat + CGV (PDF)</Button>
             {!signed && (

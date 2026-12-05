@@ -1,11 +1,16 @@
 /** Page of a supplier catalogue (PDF stored in the base), shown in the app — works offline and in client mode. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
 import { catalogDocBytes } from '../services/catalog';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 type PdfDoc = { numPages: number; getPage: (n: number) => Promise<{ getViewport: (o: { scale: number }) => { width: number; height: number }; render: (o: object) => { promise: Promise<void> } }> };
 const docs = new Map<string, Promise<PdfDoc>>();
+async function openBytes(bytes: Uint8Array): Promise<PdfDoc> {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  return (await pdfjs.getDocument({ data: bytes.slice() }).promise) as unknown as PdfDoc;
+}
 async function loadDoc(id: string): Promise<PdfDoc> {
   if (!docs.has(id)) docs.set(id, (async () => {
     const pdfjs = await import('pdfjs-dist');
@@ -17,8 +22,10 @@ async function loadDoc(id: string): Promise<PdfDoc> {
   return docs.get(id)!;
 }
 
-export function PdfViewer({ docId, page, title, onClose }: { docId: string; page: number; title?: string; onClose: () => void }) {
+/** Full-screen PDF viewer: a stored catalogue (`docId`) or a document generated in memory (`bytes`, e.g. quote preview). */
+export function PdfViewer({ docId, bytes, page = 1, title, actions, onClose }: { docId?: string; bytes?: Uint8Array; page?: number; title?: string; actions?: ReactNode; onClose: () => void }) {
   const [n, setN] = useState(Math.max(1, page));
+  const source = useMemo(() => (bytes ? openBytes(bytes) : loadDoc(docId!)), [bytes, docId]);
   const [total, setTotal] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -27,7 +34,7 @@ export function PdfViewer({ docId, page, title, onClose }: { docId: string; page
   useEffect(() => {
     let off = false;
     setBusy(true);
-    loadDoc(docId).then(async (doc) => {
+    source.then(async (doc) => {
       if (off) return;
       setTotal(doc.numPages);
       const p = await doc.getPage(Math.min(n, doc.numPages));
@@ -43,7 +50,7 @@ export function PdfViewer({ docId, page, title, onClose }: { docId: string; page
       if (!off) setBusy(false);
     }).catch((e) => { if (!off) { setErr(String(e?.message ?? e)); setBusy(false); } });
     return () => { off = true; };
-  }, [docId, n]);
+  }, [source, n]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -57,13 +64,14 @@ export function PdfViewer({ docId, page, title, onClose }: { docId: string; page
     <div className="fixed inset-0 z-[70] flex flex-col bg-black/90 backdrop-blur-sm" onClick={onClose}>
       <div className="flex items-center gap-3 px-5 py-3 text-[13px] text-mist-200" onClick={(e) => e.stopPropagation()}>
         <div className="min-w-0 flex-1 truncate font-medium">{title}</div>
+        {actions}
         <button type="button" className="rounded-lg p-1.5 hover:bg-white/10 disabled:opacity-30" disabled={n <= 1} onClick={() => setN(n - 1)}><ChevronLeft className="size-5" /></button>
         <span className="tabular">Page {n}{total ? ` / ${total}` : ''}</span>
         <button type="button" className="rounded-lg p-1.5 hover:bg-white/10 disabled:opacity-30" disabled={!!total && n >= total} onClick={() => setN(n + 1)}><ChevronRight className="size-5" /></button>
         <button type="button" className="ml-3 rounded-lg p-1.5 hover:bg-white/10" onClick={onClose} title="Fermer (Échap)"><X className="size-5" /></button>
       </div>
       <div ref={box} className="relative flex min-h-0 flex-1 items-center justify-center p-3" onClick={(e) => e.stopPropagation()}>
-        {err ? <div className="text-[13px] text-red-300">Impossible d’ouvrir le catalogue : {err}</div> : <canvas ref={canvas} className="rounded shadow-2xl" />}
+        {err ? <div className="text-[13px] text-red-300">Impossible d’ouvrir le document : {err}</div> : <canvas ref={canvas} className="rounded shadow-2xl" />}
         {busy && !err && <Loader2 className="absolute size-7 animate-spin text-gold-400" />}
       </div>
     </div>
