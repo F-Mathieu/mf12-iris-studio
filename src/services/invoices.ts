@@ -70,12 +70,19 @@ export const activeInvoice = (orderId: string) =>
 export const listInvoices = () =>
   sel<InvoiceRow & { client: string }>("SELECT i.*, json_extract(i.data, '$.client.name') client FROM invoices i ORDER BY i.issued_at DESC, i.number DESC");
 
-/** Wedding quotes: « Termes et conditions » (Paramètres, modifiable ; {entreprise} = nom commercial). */
-export const DEFAULT_WEDDING_QUOTE_TERMS = [
-  'Autorisation de diffusion par {entreprise} dans un cadre promotionnel et valorisant du teaser du mariage.',
-  'Après livraison, aucune modification des vidéos sans accord de {entreprise}.',
+/** Wedding quotes: « Termes et conditions » per service (Paramètres, modifiable ; {entreprise} = nom commercial). */
+const weddingTerms = (what: string, media: string) => [
+  `Autorisation de diffusion par {entreprise} dans un cadre promotionnel et valorisant ${what} du mariage.`,
+  `Après livraison, aucune modification ${media} sans accord de {entreprise}.`,
   'Acompte de 30 % à la commande, 70 % restant le jour de la prestation.',
 ].join('\n');
+export const DEFAULT_WEDDING_QUOTE_TERMS = {
+  photo: weddingTerms('des photos', 'des photos'),
+  video: weddingTerms('du teaser', 'des vidéos'),
+  photo_video: weddingTerms('des photos et du teaser', 'des photos et des vidéos'),
+} as const;
+/** Settings key of the wedding quote terms (vidéo keeps the first key, already saved). */
+export const WEDDING_TERMS_KEY = { photo: 'wedding_quote_terms_photo', video: 'wedding_quote_terms', photo_video: 'wedding_quote_terms_photo_video' } as const;
 export const DEFAULT_PAYMENT_INFO = 'Paiement par virement, chèque ou espèces.';
 
 /** Full name "Prénom Nom". */

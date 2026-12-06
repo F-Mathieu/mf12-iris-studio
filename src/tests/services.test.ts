@@ -1088,11 +1088,17 @@ describe('mariages', () => {
     expect(q.data.remarks).toBe('option drone à confirmer'); // wedding remarks printed on the quote
     // wedding quote terms: hers by default ({entreprise} = trade name), editable in Paramètres
     expect(q.data.quoteTerms).toMatch(/^Autorisation de diffusion par .+ dans un cadre promotionnel/);
+    const svc = (await W.getWedding(id))!.services;
+    const { DEFAULT_WEDDING_QUOTE_TERMS: DT } = await import('../services/invoices');
+    expect(DT.photo).toContain('valorisant des photos du mariage'); expect(DT.photo).toContain('modification des photos');
+    expect(DT.video).toContain('du teaser du mariage'); expect(DT.video).toContain('modification des vidéos');
+    expect(q.data.quoteTerms).toContain(svc === 'photo' ? 'des photos du mariage' : svc === 'video' ? 'du teaser' : 'des photos et du teaser');
     expect(q.data.quoteTerms).not.toContain('{entreprise}');
     const { previewQuote: pq } = await import('../services/quotes');
-    await setSetting('wedding_quote_terms', 'Ma condition 1\nMa condition 2');
+    const key = { photo: 'wedding_quote_terms_photo', video: 'wedding_quote_terms', photo_video: 'wedding_quote_terms_photo_video' }[svc];
+    await setSetting(key, 'Ma condition 1\nMa condition 2');
     expect((await pq(w.order_id!)).quoteTerms).toBe('Ma condition 1\nMa condition 2');
-    await setSetting('wedding_quote_terms', '');
+    await setSetting(key, '');
     expect((await pq(w.order_id!)).quoteTerms).toBeNull();
     // multi-line designation and remarks are kept as typed (new quote since the content changed)
     const cur = (await W.weddingCart((await W.getWedding(id))!)).items;

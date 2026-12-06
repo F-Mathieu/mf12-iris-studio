@@ -20,7 +20,7 @@ import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
 import { DEFAULT_INVITE_MAIL, INVITE_VARS } from '../services/invitations';
 import { PhoneSetup } from '../components/PhoneCalendar';
 import { DocThemeCard } from '../components/DocThemeCard';
-import { DEFAULT_PAYMENT_INFO, DEFAULT_WEDDING_QUOTE_TERMS } from '../services/invoices';
+import { DEFAULT_PAYMENT_INFO, DEFAULT_WEDDING_QUOTE_TERMS, WEDDING_TERMS_KEY } from '../services/invoices';
 import { Smartphone } from 'lucide-react';
 import { DEFAULT_DELIVERY_MAIL, DELIVERY_VARS, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, REMINDER_VARS, DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
 import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, WEDDING_VARS } from '../lib/weddingTexts';
@@ -96,7 +96,12 @@ export default function Settings() {
             <Field label="Devis : durée de validité (jours)"><Input type="number" min={1} className="w-28" value={v('quote_validity_days') || '30'} onChange={(e) => setDraft({ ...draft, quote_validity_days: e.target.value })} /></Field>
             <Field label="Devis : délai de livraison (facultatif)" hint="Imprimé en bas du cadre « Description », ex. « Livraison sous 1 à 2 mois maximum. »"><Input value={v('quote_delivery_note')} onChange={(e) => setDraft({ ...draft, quote_delivery_note: e.target.value })} /></Field>
             <Field label="Moyens de paiement acceptés" hint="Devis et factures, « Informations paiement »."><Input value={v('payment_info') || DEFAULT_PAYMENT_INFO} onChange={(e) => setDraft({ ...draft, payment_info: e.target.value })} /></Field>
-            <Field label="Devis mariage : termes et conditions" hint="Une condition par ligne : chacune devient un tiret sous « Termes et conditions ». {entreprise} = votre nom commercial. Videz le champ pour n’en mettre aucune." className="col-span-2"><Textarea rows={4} value={draft.wedding_quote_terms ?? settings.wedding_quote_terms ?? DEFAULT_WEDDING_QUOTE_TERMS} onChange={(e) => setDraft({ ...draft, wedding_quote_terms: e.target.value })} /></Field>
+            {(['photo', 'video', 'photo_video'] as const).map((k) => (
+              <Field key={k} label={`Devis mariage ${k === 'photo' ? 'photo' : k === 'video' ? 'vidéo' : 'photo + vidéo'} : termes et conditions`}
+                hint={k === 'photo' ? 'Une condition par ligne : chacune devient un tiret sous « Termes et conditions ». {entreprise} = votre nom commercial. Videz le champ pour n’en mettre aucune.' : undefined} className="col-span-2">
+                <Textarea rows={4} value={draft[WEDDING_TERMS_KEY[k]] ?? settings[WEDDING_TERMS_KEY[k]] ?? DEFAULT_WEDDING_QUOTE_TERMS[k]} onChange={(e) => setDraft({ ...draft, [WEDDING_TERMS_KEY[k]]: e.target.value })} />
+              </Field>
+            ))}
             <Field label="Autres devis (séances) : termes et conditions (facultatif)" hint="Une condition par ligne." className="col-span-2"><Textarea rows={3} value={v('quote_terms')} onChange={(e) => setDraft({ ...draft, quote_terms: e.target.value })} /></Field>
             <Field label="Texte de l’e-mail d’envoi du devis" hint={`Objet : « Devis – séance – MF/1.2 ». Variables : ${QUOTE_PLACEHOLDERS}`} className="col-span-2"><Textarea rows={8} value={v('quote_mail_body') || DEFAULT_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, quote_mail_body: e.target.value })} /></Field>
             <Field label="Brochure des offres : texte d’introduction (facultatif)" hint="Affiché en page 2 de la brochure. Laissé vide : texte par défaut." className="col-span-2"><Textarea rows={3} value={v('brochure_intro')} onChange={(e) => setDraft({ ...draft, brochure_intro: e.target.value })} /></Field>

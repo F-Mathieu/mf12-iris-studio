@@ -3,7 +3,7 @@
  * validity date, follow-up envoyé / signé / refusé. Issuing again an unchanged, still valid quote returns it (no new number).
  */
 import { batch, getSettings, insertStmt, nowIso, one, sel, uid, updateStmt } from './base';
-import { buildInvoiceData, DEFAULT_WEDDING_QUOTE_TERMS, REQUIRED_SELLER, sellerInfo, type InvoiceData } from './invoices';
+import { buildInvoiceData, DEFAULT_WEDDING_QUOTE_TERMS, REQUIRED_SELLER, WEDDING_TERMS_KEY, sellerInfo, type InvoiceData } from './invoices';
 import { getOrderDetail } from './orders';
 import { hasPlan, schedule } from '../lib/pricing';
 import { compositionSketches } from './sketches';
@@ -37,10 +37,11 @@ export async function buildQuoteData(orderId: string, number: string): Promise<I
   const plan = d?.cart.paymentPlan;
   const days = Math.max(1, Number(s.quote_validity_days) || 30);
   // wedding quotes: the « Remarques » typed on the quote are printed (other orders' notes stay internal)
-  const wedding = await one<{ id: string }>('SELECT id FROM weddings WHERE order_id=?', [orderId]);
+  const wedding = await one<{ id: string; services: keyof typeof WEDDING_TERMS_KEY }>('SELECT id, services FROM weddings WHERE order_id=?', [orderId]);
+  const svc = wedding ? (wedding.services in WEDDING_TERMS_KEY ? wedding.services : 'photo_video') : null;
   const remarks = wedding ? d?.cart.notes.trim() || null : null;
   return {
-    ...base, kind: 'devis', validUntil: addDays(base.date, days), quoteTerms: (wedding ? s.wedding_quote_terms ?? DEFAULT_WEDDING_QUOTE_TERMS : s.quote_terms ?? '').replace(/\{entreprise\}/g, base.seller.tradeName).trim() || null, remarks, deliveryNote: s.quote_delivery_note || null,
+    ...base, kind: 'devis', validUntil: addDays(base.date, days), quoteTerms: (svc ? s[WEDDING_TERMS_KEY[svc]] ?? DEFAULT_WEDDING_QUOTE_TERMS[svc] : s.quote_terms ?? '').replace(/\{entreprise\}/g, base.seller.tradeName).trim() || null, remarks, deliveryNote: s.quote_delivery_note || null,
     sketches: d ? compositionSketches(d.cart, await singleVisualStyleIds()) : [],
     paid: 0, balance: base.total, payments: [],
     instalments: hasPlan(plan) ? schedule(base.total, plan).map((x) => ({ n: x.n, date: x.date, amount: x.amount_cents, paid: false })) : undefined,
