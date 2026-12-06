@@ -271,3 +271,19 @@ describe('logo import', () => {
     expect(sniffImageType(b('\0\0\0\x18ftypheic'))).toBe('image/heic');
   });
 });
+
+describe('e-mail devis mariage : phrase brochure', () => {
+  it('selon les brochures jointes ; rien sans brochure ; ajoutée aux textes personnalisés', async () => {
+    const { weddingQuoteMailBody, DEFAULT_WEDDING_QUOTE_MAIL } = await import('../lib/weddingTexts');
+    const v = { bonjour: 'Bonjour Julie,', acompte: '540,00 €', signature: 'Iris' };
+    const none = weddingQuoteMailBody(DEFAULT_WEDDING_QUOTE_MAIL, v, []);
+    expect(none).not.toContain('brochure'); expect(none).not.toMatch(/\n{3}/);
+    expect(weddingQuoteMailBody(DEFAULT_WEDDING_QUOTE_MAIL, v, ['photo'])).toContain('Vous trouverez également ma brochure photo');
+    expect(weddingQuoteMailBody(DEFAULT_WEDDING_QUOTE_MAIL, v, ['video'])).toContain('ma brochure vidéo');
+    expect(weddingQuoteMailBody(DEFAULT_WEDDING_QUOTE_MAIL, v, ['photo', 'video'])).toContain('mes brochures photo et vidéo');
+    // custom text written before {brochure} existed: sentence inserted before the signature
+    const custom = weddingQuoteMailBody('{bonjour}\n\nMon texte.\n\n{signature}', v, ['photo']);
+    expect(custom).toBe('Bonjour Julie,\n\nMon texte.\n\nVous trouverez également ma brochure photo, pour découvrir en détail mes prestations et mon univers.\n\nIris');
+    expect(weddingQuoteMailBody('{bonjour}\n\nMon texte.\n\n{signature}', v, [])).toBe('Bonjour Julie,\n\nMon texte.\n\nIris');
+  });
+});

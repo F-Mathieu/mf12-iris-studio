@@ -95,9 +95,32 @@ Merci pour votre confiance. Vous trouverez ci-joint le devis de votre mariage, l
 
 Pour réserver la date, il suffit de me retourner le devis et le contrat signés, accompagnés de l’acompte de {acompte}. La date n’est bloquée qu’à réception.
 
+{brochure}
+
 Je reste à votre disposition pour adapter la prestation à vos envies.
 
 {signature}`;
+
+/** Sentence for {brochure}: depends on the brochures actually attached (empty if none). */
+export function brochureSentence(kinds: ('photo' | 'video')[]): string {
+  if (!kinds.length) return '';
+  const what = kinds.length > 1 ? 'mes brochures photo et vidéo' : kinds[0] === 'photo' ? 'ma brochure photo' : 'ma brochure vidéo';
+  return `Vous trouverez également ${what}, pour découvrir en détail mes prestations et mon univers.`;
+}
+
+/**
+ * Body of the « devis + contrat » e-mail. {brochure} is replaced by the brochure sentence; a template
+ * customised before {brochure} existed gets the sentence before its last paragraph (signature) when a brochure is attached.
+ */
+export function weddingQuoteMailBody(template: string, vars: Record<string, string>, kinds: ('photo' | 'video')[]): string {
+  const b = brochureSentence(kinds);
+  let t = template;
+  if (!/\{brochure\}/.test(t) && b) {
+    const i = t.lastIndexOf('\n\n');
+    t = i > 0 ? `${t.slice(0, i)}\n\n{brochure}${t.slice(i)}` : `${t}\n\n{brochure}`;
+  }
+  return fillText(t, { ...vars, brochure: b }).replace(/\n{3,}/g, '\n\n').trim();
+}
 
 /** Information sheet of the wedding day: sections and fields (key = storage key in weddings.info). */
 export interface InfoField { key: string; label: string; long?: boolean; video?: boolean }

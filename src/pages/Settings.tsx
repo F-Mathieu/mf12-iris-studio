@@ -189,7 +189,7 @@ export default function Settings() {
             <Field label="Contrat d’engagement (articles)" hint="« 1. Titre » sur une ligne = titre d’article. Le tableau du devis, l’échéancier et les signatures sont ajoutés automatiquement." className="col-span-4"><Textarea rows={12} value={v('wedding_contract') || DEFAULT_WEDDING_CONTRACT} onChange={(e) => setDraft({ ...draft, wedding_contract: e.target.value })} /></Field>
             <Field label="Conditions générales de vente" className="col-span-4"><Textarea rows={12} value={v('wedding_cgv') || DEFAULT_WEDDING_CGV} onChange={(e) => setDraft({ ...draft, wedding_cgv: e.target.value })} /></Field>
             <WeddingBrochures />
-            <Field label="E-mail « devis + contrat »" hint="Variables : {bonjour} {maries} {date} {total} {acompte} {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_quote_mail') || DEFAULT_WEDDING_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, wedding_quote_mail: e.target.value })} /></Field>
+            <Field label="E-mail « devis + contrat »" hint="Variables : {bonjour} {maries} {date} {total} {acompte} {brochure} (phrase sur la brochure jointe, vide sans brochure) {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_quote_mail') || DEFAULT_WEDDING_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, wedding_quote_mail: e.target.value })} /></Field>
             <Field label="E-mail « fiche de renseignements »" hint="Variables : {bonjour} {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_info_mail') || DEFAULT_WEDDING_INFO_MAIL} onChange={(e) => setDraft({ ...draft, wedding_info_mail: e.target.value })} /></Field>
           </div>
         </Card>

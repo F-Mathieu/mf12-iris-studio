@@ -31,11 +31,11 @@ export async function brochureBytes(kind: BrochureKind): Promise<Uint8Array | nu
 export const brochureKinds = (services: string): BrochureKind[] => (services === 'photo' ? ['photo'] : services === 'video' ? ['video'] : ['photo', 'video']);
 
 /** Files to attach (only the brochures that were imported). */
-export async function brochureFiles(services: string): Promise<{ name: string; bytes: Uint8Array }[]> {
-  const out: { name: string; bytes: Uint8Array }[] = [];
+export async function brochureFiles(services: string): Promise<{ kind: BrochureKind; name: string; bytes: Uint8Array }[]> {
+  const out: { kind: BrochureKind; name: string; bytes: Uint8Array }[] = [];
   for (const k of brochureKinds(services)) {
     const r = await one<{ name: string; data: string }>('SELECT name, data FROM wedding_brochures WHERE kind=?', [k]);
-    if (r) out.push({ name: /\.pdf$/i.test(r.name) ? r.name : `${r.name}.pdf`, bytes: fromBase64(r.data) });
+    if (r) out.push({ kind: k, name: /\.pdf$/i.test(r.name) ? r.name : `${r.name}.pdf`, bytes: fromBase64(r.data) });
   }
   return out;
 }

@@ -7,7 +7,7 @@ import { getWedding, coupleName, deadlines, WEDDING_SERVICES, type WeddingRow } 
 import { composeMail, type MailResult } from './mail';
 import { brochureFiles } from './weddingBrochures';
 import { weddingContractPdf, weddingSheetPdf } from '../lib/weddingPdf';
-import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, fillText } from '../lib/weddingTexts';
+import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, fillText, weddingQuoteMailBody } from '../lib/weddingTexts';
 import { schedule, type PaymentPlan } from '../lib/pricing';
 import { eur } from '../lib/money';
 import { fmtDate, slug } from '../lib/format';
@@ -80,10 +80,11 @@ export async function emailWeddingQuote(id: string): Promise<{ how: MailResult; 
   const q = await issueQuote(w.order_id);
   const contract = await weddingContract(id);
   const { seller, s, vars: v } = await vars(w, q.data.total);
+  const brochures = await brochureFiles(w.services);
   const how = await composeMail({
     to: (w.email ?? '').trim(), subject: `Devis et contrat — mariage ${coupleName(w)} — ${seller.tradeName}`,
-    body: fillText(s.wedding_quote_mail || DEFAULT_WEDDING_QUOTE_MAIL, { ...v, bonjour: hello(w), signature: signatureOf(seller) }),
-    files: [{ name: `devis-${q.row.number}-${slug(coupleName(w))}.pdf`, bytes: invoicePdf(q.data) }, contract, ...await brochureFiles(w.services)],
+    body: weddingQuoteMailBody(s.wedding_quote_mail || DEFAULT_WEDDING_QUOTE_MAIL, { ...v, bonjour: hello(w), signature: signatureOf(seller) }, brochures.map((b) => b.kind)),
+    files: [{ name: `devis-${q.row.number}-${slug(coupleName(w))}.pdf`, bytes: invoicePdf(q.data) }, contract, ...brochures.map(({ name, bytes }) => ({ name, bytes }))],
   });
   await batch([markQuoteOnRegistration(w.order_id, 'sent')]);
   return { how, number: q.row.number };
