@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
+import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { AppProvider, useApp } from './store';
 import { ConfirmProvider, Loading } from './components/ui';
 import { Layout } from './components/Layout';
@@ -35,6 +36,7 @@ function Shell() {
   return (
     <HashRouter>
       <Layout>
+        <PageErrorBoundary>
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
@@ -65,6 +67,7 @@ function Shell() {
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </Suspense>
+        </PageErrorBoundary>
       </Layout>
     </HashRouter>
   );

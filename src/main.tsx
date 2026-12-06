@@ -11,6 +11,8 @@ import App from './App';
 const root = createRoot(document.getElementById('root')!);
 
 async function boot() {
+  // a reload after a stale page file is allowed again once the app runs fine for a while
+  setTimeout(() => { try { sessionStorage.removeItem('mf12_chunk_reload'); } catch { /* ignore */ } }, 15000);
   try {
     await initDb();
     await seedIfEmpty();
