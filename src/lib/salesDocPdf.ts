@@ -13,7 +13,7 @@ import { eur } from './money';
 import { fmtDate } from './format';
 import { layoutRich, drawRich, lineHeight, type Seg } from './richPdf';
 import { sketchesBlock } from './pdfSketch';
-import { docTheme, G, logo, MUTED, pageChrome, pageFooter, SANS, SEMI, DISPLAY, TEXT, useFonts } from './pdfTheme';
+import { docTheme, G, MUTED, pageChrome, pageFooter, SANS, SEMI, DISPLAY, TEXT, useFonts } from './pdfTheme';
 
 const BOX_L = 26, BOX_R = 184, BOX_W = BOX_R - BOX_L, PAD = 5;
 const PRICE_W = 34;
@@ -214,8 +214,6 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     doc.setFont(SANS, 'normal'); doc.setFontSize(7.4);
     for (const l of payLines) { doc.text(`- ${l[0]}`, 17, ly); if (l.length > 1) doc.text(l.slice(1), 19.5, ly + 3.2); ly += l.length * 3.2; }
   }
-  // small dark logo (bottom right)
-  logo(doc, 'dark', 182, LIMIT - 6, 26, 15, s.tradeName);
 
   // sketches of the creations (devis) on their own page
   if (devis && d.sketches?.length) {
