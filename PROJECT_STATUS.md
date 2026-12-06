@@ -74,6 +74,7 @@
 - Paiements sur commande annulée : pas de gestion de remboursement.
 
 ## Décisions
+- Tauri devine le type des fichiers servis d’après leurs premiers octets : aucune signature de fichier (texte « %PDF », PNG, GIF, ZIP…) ne doit apparaître au début d’un fichier JS compilé. `npm run build` le vérifie (scripts/check-assets.mjs).
 - Factures officielles (micro-entreprise, franchise de TVA) : table `invoices` (migration 5), numérotation continue F/AV par an, contenu figé, avoirs automatiques. Client = « Prénom Nom » (pas d’adresse, choix utilisateur). Validation en présentation client ⇒ sortie automatique vers la fiche commande.
 - Guide des formats (src/lib/formatsGuide.ts) : recommandation par nombre d’iris d’après le PDF « Guide formats iris » ; 3 iris = 45 × 30 cm (le 40 × 30 du guide n’existe pas chez Onelab). Croquis dessinés en SVG (IrisSketch), visualiseur de taille à l’échelle (canapé 2 m + A4).
 - rusqlite au lieu de tauri-plugin-sql (pool non transactionnel) ; images d'exemple stockées en base (sauvegarde complète en un fichier).

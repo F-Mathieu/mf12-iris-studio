@@ -6,6 +6,12 @@ import { batch, one, sel } from './base';
 import { fromBase64, toBase64 } from './attachments';
 import { nowIso } from '../lib/ids';
 
+/**
+ * PDF signature checked as numbers: the text of the signature must NOT appear in the code, because the app (Tauri)
+ * guesses a file's type from its first bytes and would then serve this small code file as a PDF (black pages).
+ */
+const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
+
 export type BrochureKind = 'photo' | 'video';
 export const BROCHURE_LABEL: Record<BrochureKind, string> = { photo: 'Brochure photo', video: 'Brochure vidéo' };
 export const BROCHURE_MAX_BYTES = 25 * 1024 * 1024;
@@ -14,7 +20,7 @@ export interface BrochureRow { kind: BrochureKind; name: string; size: number; u
 export const listBrochures = () => sel<BrochureRow>('SELECT kind, name, size, updated_at FROM wedding_brochures ORDER BY kind');
 
 export async function setBrochure(kind: BrochureKind, name: string, bytes: Uint8Array) {
-  if (!/\.pdf$/i.test(name) && String.fromCharCode(...bytes.slice(0, 4)) !== '%PDF') throw new Error('La brochure doit être un PDF.');
+  if (!/\.pdf$/i.test(name) && !isPdf(bytes)) throw new Error('La brochure doit être un PDF.');
   if (bytes.length > BROCHURE_MAX_BYTES) throw new Error('Brochure trop lourde (25 Mo maximum) : exportez-la en PDF compressé.');
   await batch([
     { sql: 'DELETE FROM wedding_brochures WHERE kind=?', params: [kind] },
