@@ -1,7 +1,7 @@
 # État du projet — MF/1.2 Iris Studio (v1.0.0, 08/11/2026)
 
 ## Terminé et testé
-- Brochures mariage (v2.22.0, migration 42) : PDF photo / vidéo importés dans Paramètres → Mariages, stockés en base, joints à l’e-mail « devis + contrat + CGV » selon la prestation. Testé (service) ; envoi Mail avec une grosse brochure (> 10 Mo) non vérifié sur le Mac.
+- Brochures mariage (v2.22.0, migration 42 ; écran noir corrigé en v2.22.3, vérifié sur le Mac) : PDF photo / vidéo importés dans Paramètres → Mariages, stockés en base, joints à l’e-mail « devis + contrat + CGV » selon la prestation. Testé (service) ; envoi Mail avec une grosse brochure (> 10 Mo) non vérifié sur le Mac.
 - Design des documents clients (v2.21.0) : `lib/pdfTheme.ts` (cadre, logo, cartouche, pied), `lib/salesDocPdf.ts` (devis/facture/avoir), `clientDoc/clientTable/clientFooter` (récap, contrat, fiche) ; logo traité en version blanche + couleur (`lib/logoProcess.ts`, réglages `doc_*`). Aperçu du devis sans numéro (`previewQuote`, visualiseur `PdfViewer bytes`) dans Mariages et la fenêtre Devis. Vérifié par rendus PDF et Playwright ; à vérifier sur le Mac avec son logo réel.
 - Fondations : Tauri 2 + React 19 + TS + Vite + Tailwind 4, couche native rusqlite (connexion unique, transactions, WAL), migrations versionnées, seed initial (5 styles, produits & formats d'exemple, Onelab Pro / Dreambooks Pro, template « Tarif public » **sans prix**).
 - Séances : création, modification, duplication (avec copie de grille), archivage, suppression protégée, fiche à 7 onglets.
