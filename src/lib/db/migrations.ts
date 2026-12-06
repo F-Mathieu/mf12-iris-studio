@@ -530,6 +530,8 @@ CREATE INDEX idx_phone_events_date ON phone_events(date);
   `ALTER TABLE order_items ADD COLUMN description TEXT;`,
   // 41 — adresse postale du client (facultative), imprimée sur les devis et factures
   `ALTER TABLE families ADD COLUMN address TEXT;`,
+  // 42 — brochures mariage (PDF de l'utilisatrice) jointes au devis : une par prestation (photo, vidéo)
+  `CREATE TABLE wedding_brochures (kind TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, updated_at TEXT NOT NULL);`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

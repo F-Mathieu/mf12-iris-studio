@@ -5,6 +5,7 @@ import { sellerInfo } from './invoices';
 import { buildInvoiceData } from './invoices';
 import { getWedding, coupleName, deadlines, WEDDING_SERVICES, type WeddingRow } from './weddings';
 import { composeMail, type MailResult } from './mail';
+import { brochureFiles } from './weddingBrochures';
 import { weddingContractPdf, weddingSheetPdf } from '../lib/weddingPdf';
 import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, fillText } from '../lib/weddingTexts';
 import { schedule, type PaymentPlan } from '../lib/pricing';
@@ -82,7 +83,7 @@ export async function emailWeddingQuote(id: string): Promise<{ how: MailResult; 
   const how = await composeMail({
     to: (w.email ?? '').trim(), subject: `Devis et contrat — mariage ${coupleName(w)} — ${seller.tradeName}`,
     body: fillText(s.wedding_quote_mail || DEFAULT_WEDDING_QUOTE_MAIL, { ...v, bonjour: hello(w), signature: signatureOf(seller) }),
-    files: [{ name: `devis-${q.row.number}-${slug(coupleName(w))}.pdf`, bytes: invoicePdf(q.data) }, contract],
+    files: [{ name: `devis-${q.row.number}-${slug(coupleName(w))}.pdf`, bytes: invoicePdf(q.data) }, contract, ...await brochureFiles(w.services)],
   });
   await batch([markQuoteOnRegistration(w.order_id, 'sent')]);
   return { how, number: q.row.number };

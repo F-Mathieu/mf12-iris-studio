@@ -2102,3 +2102,24 @@ describe('rendez-vous de l’iPhone', () => {
     expect(await one('SELECT appt_date, appt_time FROM session_registrations WHERE family_id=? AND session_id=?', [other.familyId, x.sid])).toEqual({ appt_date: '2026-12-21', appt_time: '15:00' });
   });
 });
+
+describe('brochures mariage', () => {
+  it('une brochure photo / vidéo, jointe selon la prestation, remplaçable, PDF seulement', async () => {
+    const B = await import('../services/weddingBrochures');
+    const pdf = (t: string) => new TextEncoder().encode(`%PDF-1.4 ${t}`);
+    expect(await B.brochureFiles('photo_video')).toEqual([]);
+    await expect(B.setBrochure('photo', 'image.jpg', new Uint8Array([0xff, 0xd8]))).rejects.toThrow('PDF');
+    await expect(B.setBrochure('photo', 'gros.pdf', new Uint8Array(B.BROCHURE_MAX_BYTES + 1))).rejects.toThrow('25 Mo');
+    await B.setBrochure('photo', 'Brochure photo.pdf', pdf('v1'));
+    await B.setBrochure('photo', 'Brochure photo 2027.pdf', pdf('v2')); // replaces
+    await B.setBrochure('video', 'Brochure vidéo', pdf('video'));
+    expect((await B.listBrochures()).map((b) => [b.kind, b.name])).toEqual([['photo', 'Brochure photo 2027.pdf'], ['video', 'Brochure vidéo']]);
+    expect((await B.brochureFiles('photo')).map((f) => f.name)).toEqual(['Brochure photo 2027.pdf']);
+    expect((await B.brochureFiles('video')).map((f) => f.name)).toEqual(['Brochure vidéo.pdf']);
+    const both = await B.brochureFiles('photo_video');
+    expect(both).toHaveLength(2);
+    expect(new TextDecoder().decode(both[0].bytes)).toBe('%PDF-1.4 v2');
+    await B.removeBrochure('video');
+    expect((await B.brochureFiles('photo_video')).map((f) => f.name)).toEqual(['Brochure photo 2027.pdf']);
+  });
+});

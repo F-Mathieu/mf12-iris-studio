@@ -11,6 +11,7 @@ import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, IconButton, I
 import { OrderAttachments } from '../components/OrderAttachments';
 import { PdfViewer } from '../components/PdfViewer';
 import { noLogoHint } from '../components/DocThemeCard';
+import { BROCHURE_LABEL, brochureKinds, listBrochures } from '../services/weddingBrochures';
 import { ALBUM_STEPS, createWedding, coupleName, deadlines, deleteWedding, getWedding, listWeddings, refreshSchedule, saveWeddingLines, setWeddingInfo, signWedding, updateWedding, weddingCart,
   WEDDING_SERVICES, WEDDING_STATUS, type AlbumStep, type WeddingInput, type WeddingRow, type WeddingServices, type WeddingStatus } from '../services/weddings';
 import { bookedOn } from '../services/agenda';
@@ -158,6 +159,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
   const [pick, setPick] = useState('');
   const [signDate, setSignDate] = useState(todayIso());
   const [preview, setPreview] = useState<Uint8Array | null>(null);
+  const brochures = useAsync(async () => { const have = new Set((await listBrochures()).map((b) => b.kind)); return brochureKinds(w.services).filter((k) => have.has(k)); }, [w.services]);
   useEffect(() => { if (data.data) { setItems(data.data.cart.items.map(splitTitle)); setNotes(data.data.cart.notes); } }, [data.data]);
   if (!data.data || !items) return <Loading />;
   const signed = data.data.cart.status === 'validee';
@@ -243,6 +245,7 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
           <div className="space-y-2 px-5 py-4">
             <Button className="w-full" variant="gold" icon={<Mail className="size-4" />} disabled={!items.length || !w.email} title={w.email ? '' : 'Ajoutez l’e-mail des mariés (Modifier)'}
               onClick={sendQuote}>Envoyer devis + contrat + CGV</Button>
+            {!!brochures.data?.length && <div className="text-center text-[11.5px] text-mist-400">+ {brochures.data.map((b) => BROCHURE_LABEL[b].toLowerCase()).join(' + ')} (Paramètres → Mariages)</div>}
             <Button className="w-full" icon={<Eye className="size-4" />} disabled={!items.length}
               onClick={() => act(async () => { await ensureSaved(); setPreview(await previewWeddingQuote(w.id)); noLogoHint(); })}>Aperçu du devis</Button>
             {preview && <PdfViewer bytes={preview} title="Aperçu du devis — rien n’est envoyé ni numéroté" onClose={() => setPreview(null)}

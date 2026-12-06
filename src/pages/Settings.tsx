@@ -20,6 +20,7 @@ import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
 import { DEFAULT_INVITE_MAIL, INVITE_VARS } from '../services/invitations';
 import { PhoneSetup } from '../components/PhoneCalendar';
 import { DocThemeCard } from '../components/DocThemeCard';
+import { WeddingBrochures } from '../components/WeddingBrochures';
 import { DEFAULT_PAYMENT_INFO, DEFAULT_WEDDING_QUOTE_TERMS, WEDDING_TERMS_KEY } from '../services/invoices';
 import { Smartphone } from 'lucide-react';
 import { DEFAULT_DELIVERY_MAIL, DELIVERY_VARS, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, REMINDER_VARS, DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
@@ -179,7 +180,7 @@ export default function Settings() {
           </div>
         </Card>
         <Card className="col-span-2">
-          <CardHeader title="Mariages — contrat, CGV, délais" subtitle={`Modèles à faire relire par un juriste avant usage. Variables remplacées dans le contrat et les CGV : ${WEDDING_VARS}.`} />
+          <CardHeader title="Mariages — contrat, CGV, brochures, délais" subtitle={`Modèles à faire relire par un juriste avant usage. Variables remplacées dans le contrat et les CGV : ${WEDDING_VARS}.`} />
           <div className="grid grid-cols-4 gap-4 p-5">
             <Field label="Acompte à la signature (%)"><Input type="number" min={0} max={100} value={v('wedding_deposit_pct') || '30'} onChange={(e) => setDraft({ ...draft, wedding_deposit_pct: e.target.value })} /></Field>
             <Field label="Teaser / premières photos (jours)" hint="Après le mariage"><Input type="number" min={1} value={v('wedding_teaser_days') || '15'} onChange={(e) => setDraft({ ...draft, wedding_teaser_days: e.target.value })} /></Field>
@@ -187,6 +188,7 @@ export default function Settings() {
             <div />
             <Field label="Contrat d’engagement (articles)" hint="« 1. Titre » sur une ligne = titre d’article. Le tableau du devis, l’échéancier et les signatures sont ajoutés automatiquement." className="col-span-4"><Textarea rows={12} value={v('wedding_contract') || DEFAULT_WEDDING_CONTRACT} onChange={(e) => setDraft({ ...draft, wedding_contract: e.target.value })} /></Field>
             <Field label="Conditions générales de vente" className="col-span-4"><Textarea rows={12} value={v('wedding_cgv') || DEFAULT_WEDDING_CGV} onChange={(e) => setDraft({ ...draft, wedding_cgv: e.target.value })} /></Field>
+            <WeddingBrochures />
             <Field label="E-mail « devis + contrat »" hint="Variables : {bonjour} {maries} {date} {total} {acompte} {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_quote_mail') || DEFAULT_WEDDING_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, wedding_quote_mail: e.target.value })} /></Field>
             <Field label="E-mail « fiche de renseignements »" hint="Variables : {bonjour} {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_info_mail') || DEFAULT_WEDDING_INFO_MAIL} onChange={(e) => setDraft({ ...draft, wedding_info_mail: e.target.value })} /></Field>
           </div>
