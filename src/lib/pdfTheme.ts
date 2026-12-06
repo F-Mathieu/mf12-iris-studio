@@ -15,6 +15,8 @@ export interface DocTheme {
   logoWhite?: string | null; logoDark?: string | null;
   /** Width / height ratio of the logo images. */
   logoRatio?: number;
+  /** Logo size in the top-left block, % of the maximum (40–100). */
+  logoScale?: number;
 }
 export const NAVY: RGB = [14, 31, 42];
 export const PAGE_BG: RGB = [242, 242, 242];
@@ -64,7 +66,8 @@ export function pageChrome(doc: jsPDF, title: string, first: boolean, fallbackNa
   doc.setDrawColor(...c); doc.setLineWidth(0.6);
   if (first) {
     doc.setFillColor(...c); doc.rect(0, 0, G.blockW, G.blockH, 'F');
-    logo(doc, 'white', G.blockW / 2, G.blockH / 2, 64, 30, fallbackName);
+    const k = Math.min(100, Math.max(40, current.logoScale ?? 100)) / 100;
+    logo(doc, 'white', G.blockW / 2, G.blockH / 2, 64 * k, 30 * k, fallbackName);
     doc.line(G.blockW, G.topLineY, G.titleX, G.topLineY);
     doc.setFillColor(...c); doc.rect(G.titleX, G.titleY, W - G.titleX, G.titleH, 'F');
     useFonts(doc); doc.setFont(DISPLAY, 'normal'); doc.setTextColor(255, 255, 255);

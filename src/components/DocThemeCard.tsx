@@ -53,6 +53,9 @@ export function DocThemeCard({ settings, reload }: { settings: Record<string, st
     return saveFile('exemple-devis.pdf', bytes, PDF_FILTER);
   }, 'Exemple enregistré');
   const has = !!settings.doc_logo_white;
+  const [size, setSize] = useState(Number(settings.doc_logo_size) || 75);
+  useEffect(() => setSize(Number(settings.doc_logo_size) || 75), [settings.doc_logo_size]);
+  const saveSize = () => { if (size !== (Number(settings.doc_logo_size) || 75)) void act(async () => { await setSetting('doc_logo_size', String(size)); await refreshDocTheme(); await reload(); }, 'Taille du logo enregistrée'); };
   return (
     <Card className="col-span-2">
       <CardHeader title={<span className="flex items-center gap-2"><Palette className="size-4 text-gold-400" />Documents — logo et couleur</span>}
@@ -61,7 +64,7 @@ export function DocThemeCard({ settings, reload }: { settings: Record<string, st
       <div className="flex flex-wrap items-end gap-6 px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="grid h-20 w-36 place-items-center rounded-lg" style={{ background: color }}>
-            {has ? <img src={settings.doc_logo_white} alt="Logo (blanc)" className="max-h-14 max-w-28" /> : <span className="text-[12px] text-white/70">Pas de logo</span>}
+            {has ? <img src={settings.doc_logo_white} alt="Logo (blanc)" style={{ maxHeight: `${3.5 * size / 100}rem`, maxWidth: `${7 * size / 100}rem` }} /> : <span className="text-[12px] text-white/70">Pas de logo</span>}
           </div>
           <div className="grid h-20 w-36 place-items-center rounded-lg bg-[#f2f2f2]">
             {has ? <img src={settings.doc_logo_dark} alt="Logo (foncé)" className="max-h-14 max-w-28" /> : <span className="text-[12px] text-black/50">—</span>}
@@ -71,6 +74,10 @@ export function DocThemeCard({ settings, reload }: { settings: Record<string, st
           <Button icon={<ImagePlus className="size-4" />} onClick={importLogo}>{has ? 'Remplacer le logo' : 'Importer le logo'}</Button>
           {has && <Button variant="ghost" onClick={() => act(async () => { await saveDocLogo(null); await reload(); }, 'Logo retiré')}>Retirer</Button>}
         </div>
+        {has && <Field label={`Taille du logo : ${size} %`}>
+          <input type="range" min={40} max={100} step={5} value={size} onChange={(e) => setSize(Number(e.target.value))}
+            onMouseUp={saveSize} onKeyUp={saveSize} onTouchEnd={saveSize} className="h-9 w-40 accent-gold-500" />
+        </Field>}
         <Field label="Couleur des blocs">
           <div className="flex items-center gap-2">
             <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-9 w-12 cursor-pointer rounded border border-ink-600 bg-transparent" />

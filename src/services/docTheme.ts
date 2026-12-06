@@ -9,6 +9,7 @@ export async function refreshDocTheme() {
   setDocTheme({
     color: hexToRgb(s.doc_color) ?? NAVY,
     logoWhite: s.doc_logo_white || null, logoDark: s.doc_logo_dark || null, logoRatio: Number(s.doc_logo_ratio) || undefined,
+    logoScale: Number(s.doc_logo_size) || 75,
   });
 }
 
