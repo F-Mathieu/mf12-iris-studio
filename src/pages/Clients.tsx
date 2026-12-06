@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Ticket, Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, Select, useAsync, useConfirm, useDebounced, cx } from '../components/ui';
-import { ApptStatusPicker, OrderBadge } from '../components/badges';
+import { ApptStatusPicker, OrderBadge, PayBadge } from '../components/badges';
 import type { ApptStatus } from '../services/registrations';
 import { FamilyForm } from '../components/FamilyForm';
 import { anonymizeFamily, deleteFamily, findDuplicateFamilies, getFamily, mergeFamilies, searchFamilies, type FamilyRow } from '../services/families';
@@ -93,7 +93,7 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
               {!f.sessions.length && <div className="px-5 py-3 text-[13px] text-mist-400">Aucune séance.</div>}</div>
           </Card>
           <Card><CardHeader title="Commandes" />
-            <div className="divide-y divide-ink-700/50">{f.orders.map((o) => <button key={o.id} onClick={() => nav(`/commandes/${o.id}`)} className="flex w-full items-center justify-between px-5 py-2.5 text-left text-[13px] hover:bg-ink-800"><span className="font-mono">{o.number} <span className="font-sans text-mist-400">· {o.session_name}</span></span><span className="flex items-center gap-2"><OrderBadge s={o.status as 'validee'} /><span className="tabular">{eur(o.total_cents)}</span></span></button>)}
+            <div className="divide-y divide-ink-700/50">{f.orders.map((o) => <button key={o.id} onClick={() => nav(`/commandes/${o.id}`)} className="flex w-full items-center justify-between px-5 py-2.5 text-left text-[13px] hover:bg-ink-800"><span className="font-mono">{o.number} <span className="font-sans text-mist-400">· {o.session_name}</span></span><span className="flex items-center gap-2"><OrderBadge s={o.status as 'validee'} />{o.status === 'validee' && <PayBadge total={o.total_cents} paid={o.paid_cents} />}<span className="tabular">{eur(o.total_cents)}</span></span></button>)}
               {!f.orders.length && <div className="px-5 py-3 text-[13px] text-mist-400">Aucune commande.</div>}</div>
           </Card>
           <ReferralCard familyId={id} />
