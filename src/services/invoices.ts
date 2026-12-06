@@ -70,6 +70,12 @@ export const activeInvoice = (orderId: string) =>
 export const listInvoices = () =>
   sel<InvoiceRow & { client: string }>("SELECT i.*, json_extract(i.data, '$.client.name') client FROM invoices i ORDER BY i.issued_at DESC, i.number DESC");
 
+/** Wedding quotes: « Termes et conditions » (Paramètres, modifiable ; {entreprise} = nom commercial). */
+export const DEFAULT_WEDDING_QUOTE_TERMS = [
+  'Autorisation de diffusion par {entreprise} dans un cadre promotionnel et valorisant du teaser du mariage.',
+  'Après livraison, aucune modification des vidéos sans accord de {entreprise}.',
+  'Acompte de 30 % à la commande, 70 % restant le jour de la prestation.',
+].join('\n');
 export const DEFAULT_PAYMENT_INFO = 'Paiement par virement, chèque ou espèces.';
 
 /** Full name "Prénom Nom". */

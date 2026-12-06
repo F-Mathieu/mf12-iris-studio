@@ -136,8 +136,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   const leftW = 86;
   const terms: string[] = [];
   if (devis) {
-    terms.push(`Devis gratuit, valable jusqu’au ${fmtDate(d.validUntil)} ; prix fermes pendant cette durée.`);
-    if (d.instalments?.length) terms.push(`Paiement en ${d.instalments.length} fois : ${d.instalments.map((x) => `${eur(x.amount)} le ${fmtDate(x.date)}`).join(', ')}.`);
+    // only the user's own terms (Paramètres) — validity is in the header
     if (d.quoteTerms) terms.push(...d.quoteTerms.split('\n').map((x) => x.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean));
   } else if (avoir) {
     terms.push(`Cet avoir annule la facture ${d.ref?.number ?? ''}${d.ref ? ` du ${fmtDate(d.ref.date)}` : ''}${d.reason ? ` — motif : ${d.reason}` : ''}.`);
@@ -148,7 +147,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     if (d.instalments?.length) terms.push(`Paiement en ${d.instalments.length} fois : ${d.instalments.map((x) => `${eur(x.amount)} le ${fmtDate(x.date)}${x.paid ? ' (réglé)' : ''}`).join(', ')}.`);
     else if (d.balance > 0) terms.push('Conditions de règlement : solde payable à réception de la facture. Pas d’escompte pour paiement anticipé.');
   }
-  if (s.terms) terms.push(...s.terms.split('\n').map((x) => x.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean));
+  if (s.terms && !devis) terms.push(...s.terms.split('\n').map((x) => x.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean));
   const pay = [...(d.paymentInfo ? [d.paymentInfo] : []), ...(s.iban && (devis || d.balance > 0) ? [`IBAN : ${s.iban}`] : [])];
   doc.setFont(SANS, 'normal'); doc.setFontSize(8.6);
   const termLines = terms.map((t) => doc.splitTextToSize(t, leftW - 4) as string[]);
@@ -206,7 +205,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   // left column: terms
   let ly = by + 15;
   doc.setFont(SANS, 'bold'); doc.setFontSize(10); doc.setTextColor(...TEXT);
-  doc.text('Termes et conditions :', 17, ly); ly += 5;
+  if (termLines.length) { doc.text('Termes et conditions :', 17, ly); ly += 5; }
   doc.setFont(SANS, 'normal'); doc.setFontSize(8.6);
   for (const l of termLines) { doc.text('-', 18, ly); doc.text(l, 21.5, ly, { lineHeightFactor: 1.2 }); ly += l.length * 3.7 + 0.8; }
   if (payLines.length) {

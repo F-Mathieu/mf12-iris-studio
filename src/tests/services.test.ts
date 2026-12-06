@@ -739,7 +739,8 @@ describe('devis', () => {
     await setRegistrationQuote(x.reg.id, 'sent', false);
     expect((await listRegistrations(x.sid)).find((r) => r.id === x.reg.id)!.quote_sent_at).toBeNull();
     const txt = await pdfText(invoicePdf(q2.data));
-    for (const w of ['DEVIS', 'Bon pour accord', 'Signature du client', 'Devis gratuit', '378,00', '293 B']) expect(txt).toContain(w);
+    for (const w of ['DEVIS', 'Bon pour accord', 'Signature du client', '378,00', '293 B']) expect(txt).toContain(w);
+    expect(txt).toContain('Valable jusqu’au'); expect(txt).not.toContain('Devis gratuit'); expect(txt).not.toContain('Termes et conditions'); // no terms set: none printed
     for (const w of ['FACTURE', 'Reste à payer', 'Onelab', 'Marge', 'Co\\373t']) expect(txt).not.toContain(w);
     const { quoteMailBody, quoteMailSubject } = await import('../lib/invoiceMail');
     expect(quoteMailSubject('Gala')).toBe('Devis – Gala – MF/1.2');
@@ -1085,6 +1086,14 @@ describe('mariages', () => {
     const q = await issueQuote(w.order_id!);
     expect(q.data.instalments?.map((x) => x.amount)).toEqual([90000, 210000]);
     expect(q.data.remarks).toBe('option drone à confirmer'); // wedding remarks printed on the quote
+    // wedding quote terms: hers by default ({entreprise} = trade name), editable in Paramètres
+    expect(q.data.quoteTerms).toMatch(/^Autorisation de diffusion par .+ dans un cadre promotionnel/);
+    expect(q.data.quoteTerms).not.toContain('{entreprise}');
+    const { previewQuote: pq } = await import('../services/quotes');
+    await setSetting('wedding_quote_terms', 'Ma condition 1\nMa condition 2');
+    expect((await pq(w.order_id!)).quoteTerms).toBe('Ma condition 1\nMa condition 2');
+    await setSetting('wedding_quote_terms', '');
+    expect((await pq(w.order_id!)).quoteTerms).toBeNull();
     // multi-line designation and remarks are kept as typed (new quote since the content changed)
     const cur = (await W.weddingCart((await W.getWedding(id))!)).items;
     await W.saveWeddingLines(id, cur.map((i, n) => (n === 0 ? { ...i, productName: 'Forfait photo journée\n- préparatifs\n- cérémonie' } : i)), 'Ligne 1\n\nLigne 3');
