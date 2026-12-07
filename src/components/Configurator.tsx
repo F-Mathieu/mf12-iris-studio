@@ -23,7 +23,7 @@ import { act } from '../lib/act';
 import { PhotoGallery } from './PhotoGallery';
 import { PhotoPicker } from './PhotoPicker';
 import { listPhotos, setRating } from '../services/photos';
-import { fmtPhoto, photosMissing } from '../lib/photos';
+import { chosenPhotos, fmtPhoto, parseSlots, photosMissing, photosText, slotGroups, type PhotoSlot } from '../lib/photos';
 import { PromoCodeDialog } from './PromoCodeDialog';
 
 type Mode = 'admin' | 'client';
@@ -179,7 +179,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
       const ex = x.items.find((i) => i.variantId === v.id && i.compositionKey === compKey);
       if (ex) return { ...x, items: x.items.map((i) => (i === ex || i.parentKey === ex.key ? { ...i, qty: i.qty + 1 } : i)) };
       return { ...x, items: [...x.items, { key: uid(), variantId: v.id, productId: p.id, category: p.category, productName: p.name, variantName: v.name, compositionKey: compKey, qty: 1, unitPriceCents: price, unitCostCents: costs.get(v.id)?.cost ?? 0,
-        photosPerUnit: p.photos_per_unit, photos: p.photos_per_unit ? [] : null }] };
+        photosPerUnit: p.photos_per_unit, photoSlots: parseSlots(p.photo_slots), photos: p.photos_per_unit ? [] : null }] };
     });
   };
   const save = async (target: 'brouillon' | 'validee') => {
@@ -570,7 +570,7 @@ function ItemLine({ i, locked, update, child, onPhotos, onEdit }: { i: Cart['ite
 }
 
 /** Photos of a cart line: numbers chosen, how many are still « à choisir ». */
-export function PhotoLineInfo({ i, onPhotos, onOrientation }: { i: { qty: number; category: string; photosPerUnit?: number | null; photos?: string[] | null; printOrientation?: string | null }; onPhotos?: () => void; onOrientation?: (o: 'vertical' | 'horizontal' | null) => void }) {
+export function PhotoLineInfo({ i, onPhotos, onOrientation }: { i: { qty: number; category: string; photosPerUnit?: number | null; photoSlots?: PhotoSlot[] | null; photos?: string[] | null; printOrientation?: string | null }; onPhotos?: () => void; onOrientation?: (o: 'vertical' | 'horizontal' | null) => void }) {
   const orient = i.category === 'impression' && (
     <span className="flex shrink-0 gap-0.5" title="Format du tirage (3:2)">
       {(['vertical', 'horizontal'] as const).map((o) => (
@@ -584,10 +584,12 @@ export function PhotoLineInfo({ i, onPhotos, onOrientation }: { i: { qty: number
   const missing = photosMissing(i);
   return (
     <div className="flex items-center gap-2 pl-1 text-[11.5px]" onClick={(e) => e.stopPropagation()}>
-      <span className="min-w-0 flex-1 truncate text-mist-300">{i.photos?.length ? `Photos ${i.photos.map(fmtPhoto).join(', ')}` : 'Photos'}
-        {missing > 0 && <span className="text-amber-300"> · {missing} à choisir</span>}</span>
+      {slotGroups(i)
+        ? <span className="min-w-0 flex-1 truncate text-mist-300" title={photosText({ ...i, printOrientation: null })}>{photosText({ ...i, printOrientation: null })}</span>
+        : <span className="min-w-0 flex-1 truncate text-mist-300">{chosenPhotos(i.photos).length ? `Photos ${chosenPhotos(i.photos).map(fmtPhoto).join(', ')}` : 'Photos'}
+          {missing > 0 && <span className="text-amber-300"> · {missing} à choisir</span>}</span>}
       {orient}
-      {onPhotos && <button type="button" className="text-gold-300 hover:text-gold-200" onClick={onPhotos}>{i.photos?.length ? 'Modifier' : 'Choisir'}</button>}
+      {onPhotos && <button type="button" className="text-gold-300 hover:text-gold-200" onClick={onPhotos}>{chosenPhotos(i.photos).length ? 'Modifier' : 'Choisir'}</button>}
     </div>
   );
 }

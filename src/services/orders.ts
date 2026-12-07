@@ -2,6 +2,7 @@ import { auditStmt, batch, insertStmt, like, nowIso, one, sel, uid, updateStmt }
 import { hasPlan, computeCart, discountLabel, findPrice, paymentStatus, schedule, type CartComposition, type CartItem, type CartTotals, type ManualDiscount, type PaymentPlan } from '../lib/pricing';
 import { getPriceItems, listPromotions, toPromotion } from './pricing';
 import type { Stmt } from '../lib/db/types';
+import { chosenPhotos, parseSlots } from '../lib/photos';
 import type { Orientation } from '../lib/formatsGuide';
 
 export type OrderStatus = 'brouillon' | 'validee' | 'annulee';
@@ -64,8 +65,8 @@ export async function loadCart(orderId: string, repriceDraft = true): Promise<Ca
   if (!o) throw new Error('Commande introuvable');
   const comps = await sel<{ id: string; style_id: string | null; style_name: string; iris_count: number; participant_ids: string; participant_names: string | null; instructions: string | null; fee_cents: number; orientation: string | null }>(
     'SELECT * FROM order_compositions WHERE order_id=? ORDER BY sort', [orderId]);
-  const items = await sel<{ id: string; composition_id: string | null; variant_id: string | null; product_id: string | null; category: string; product_name: string; variant_name: string | null; qty: number; unit_price_cents: number; unit_cost_cents: number; parent_item_id: string | null; photos: string | null; photo_session_id: string | null; ppu: number | null; orientation: string | null; description: string | null }>(
-    'SELECT i.*, (SELECT photos_per_unit FROM products p WHERE p.id=i.product_id) ppu FROM order_items i WHERE i.order_id=? ORDER BY i.sort', [orderId]);
+  const items = await sel<{ id: string; composition_id: string | null; variant_id: string | null; product_id: string | null; category: string; product_name: string; variant_name: string | null; qty: number; unit_price_cents: number; unit_cost_cents: number; parent_item_id: string | null; photos: string | null; photo_session_id: string | null; ppu: number | null; pslots: string | null; orientation: string | null; description: string | null }>(
+    'SELECT i.*, (SELECT photos_per_unit FROM products p WHERE p.id=i.product_id) ppu, (SELECT photo_slots FROM products p WHERE p.id=i.product_id) pslots FROM order_items i WHERE i.order_id=? ORDER BY i.sort', [orderId]);
   const disc = await sel<{ label: string; amount_cents: number; reason: string | null; pct_bp: number | null; promo_code_id: string | null }>("SELECT * FROM order_discounts WHERE order_id=? AND kind='manual' ORDER BY rowid", [orderId]);
   const cart: Cart = {
     orderId: o.id, number: o.number, status: o.status, sessionId: o.session_id, familyId: o.family_id, registrationId: o.registration_id,
@@ -73,7 +74,7 @@ export async function loadCart(orderId: string, repriceDraft = true): Promise<Ca
       participantIds: JSON.parse(c.participant_ids), participantNames: c.participant_names ?? '', instructions: c.instructions ?? '', orientation: (c.orientation as Orientation | null) ?? null })),
     items: items.map((i) => ({ key: i.id, variantId: i.variant_id, productId: i.product_id, category: i.category, productName: i.product_name, description: i.description,
       variantName: i.variant_name, compositionKey: i.composition_id, parentKey: i.parent_item_id, qty: i.qty, unitPriceCents: i.unit_price_cents, unitCostCents: i.unit_cost_cents,
-      photos: i.photos ? JSON.parse(i.photos) : null, photoSessionId: i.photo_session_id, photosPerUnit: i.ppu,
+      photos: i.photos ? JSON.parse(i.photos) : null, photoSessionId: i.photo_session_id, photosPerUnit: i.ppu, photoSlots: parseSlots(i.pslots),
       printOrientation: (i.orientation as 'vertical' | 'horizontal' | null) ?? null })),
     manual: disc.map((d) => ({ label: d.label, reason: d.reason, promoCodeId: d.promo_code_id, ...(d.pct_bp ? { pct_bp: d.pct_bp } : { amount_cents: d.amount_cents }) })),
     notes: o.notes ?? '', desiredDelivery: o.desired_delivery, paymentPlan: o.payment_plan ? JSON.parse(o.payment_plan) : null,
@@ -149,7 +150,7 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
           unit_price_cents=excluded.unit_price_cents, line_total_cents=excluded.line_total_cents, unit_cost_cents=excluded.unit_cost_cents, sort=excluded.sort,
           photos=excluded.photos, photo_session_id=excluded.photo_session_id, orientation=excluded.orientation`,
     params: [i.key, id, i.compositionKey ?? null, i.variantId, i.productId, i.category, i.productName, i.variantName ?? null, i.qty, i.unitPriceCents, i.qty * i.unitPriceCents, i.unitCostCents, n, i.parentKey ?? null,
-      i.photos?.length ? JSON.stringify(i.photos) : null, i.photoSessionId ?? null, i.printOrientation ?? null, i.description || null],
+      chosenPhotos(i.photos).length ? JSON.stringify(i.photos) : null, i.photoSessionId ?? null, i.printOrientation ?? null, i.description || null],
   }));
   stmts.push({ sql: 'DELETE FROM order_discounts WHERE order_id=?', params: [id] });
   for (const d of t.discounts)
@@ -232,8 +233,8 @@ export async function setItemPhotos(orderItemId: string, photos: string[]) {
   const it = await one<{ order_id: string; product_name: string }>('SELECT order_id, product_name FROM order_items WHERE id=?', [orderItemId]);
   if (!it) throw new Error('Ligne introuvable');
   await batch([
-    { sql: 'UPDATE order_items SET photos=? WHERE id=?', params: [photos.length ? JSON.stringify(photos) : null, orderItemId] },
-    auditStmt('order', it.order_id, 'photos', { line: it.product_name, photos }),
+    { sql: 'UPDATE order_items SET photos=? WHERE id=?', params: [chosenPhotos(photos).length ? JSON.stringify(photos) : null, orderItemId] },
+    auditStmt('order', it.order_id, 'photos', { line: it.product_name, photos: chosenPhotos(photos) }),
   ]);
 }
 

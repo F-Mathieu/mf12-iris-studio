@@ -17,6 +17,7 @@ import { OrderAttachments } from '../components/OrderAttachments';
 import { OrderProofs } from '../components/OrderProofs';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { lightroomList } from '../services/photos';
+import { chosenPhotos } from '../lib/photos';
 import { PhotoLineInfo } from '../components/Configurator';
 import { setDelivery, setInternalNotes, setItemOrientation, setItemPhotos, setOrderSupplierCost } from '../services/orders';
 import { addAttachment } from '../services/attachments';
@@ -117,8 +118,8 @@ export default function OrderDetail() {
               {cart.items.filter((i) => !i.compositionKey).map((i) => (
                 <div key={i.key} className="px-5 py-3 text-[13.5px]">
                   <div className="flex justify-between"><span>{i.productName}{i.variantName ? ` — ${i.variantName}` : ''} × {i.qty}</span><span className="tabular">{eur(i.qty * i.unitPriceCents)}</span></div>
-                  {!!i.photos?.length && <button type="button" className="mt-0.5 text-[11.5px] text-mist-400 hover:text-gold-300" title="Noms de fichiers à coller dans le filtre de Lightroom Classic (Nom de fichier → Contient)"
-                    onClick={() => act(async () => navigator.clipboard.writeText(await lightroomList(o.family_id, i.photoSessionId ?? o.session_id, i.photos)), 'Liste copiée pour Lightroom')}>Copier pour Lightroom</button>}
+                  {!!chosenPhotos(i.photos).length && <button type="button" className="mt-0.5 text-[11.5px] text-mist-400 hover:text-gold-300" title="Noms de fichiers à coller dans le filtre de Lightroom Classic (Nom de fichier → Contient)"
+                    onClick={() => act(async () => navigator.clipboard.writeText(await lightroomList(o.family_id, i.photoSessionId ?? o.session_id, chosenPhotos(i.photos))), 'Liste copiée pour Lightroom')}>Copier pour Lightroom</button>}
                   {(i.photosPerUnit != null || i.category === 'impression') && <PhotoLineInfo i={i} onPhotos={o.status !== 'annulee' && i.photosPerUnit != null ? () => setPhotoLine(i.key) : undefined}
                     onOrientation={o.status !== 'annulee' ? (x) => act(() => setItemOrientation(i.key, x).then(d.reload)) : undefined} />}
                 </div>

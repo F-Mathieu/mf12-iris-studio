@@ -1,12 +1,13 @@
 import { auditStmt, batch, getSetting, insertStmt, nowIso, one, run, sel, uid, updateStmt } from './base';
 import { processImage } from '../lib/images';
+import { parseSlots, slotsTotal } from '../lib/photos';
 import { linkedFilter, linkedIds, setLinksStmts, splitIds, universeFilter } from './universes';
 
 export interface Style { id: string; name: string; description: string | null; min_iris: number; max_iris: number; single_visual: number; active: number; archived: number; sort: number; universe_id: string | null; examples_count?: number; cover_thumb?: string | null }
 export interface Example { id: string; style_id: string; media_id: string; iris_count: number | null; caption: string | null; sort: number; thumb: string }
 export type Category = 'numerique' | 'impression' | 'option';
 export const CATEGORY_LABEL: Record<Category | 'creation', string> = { numerique: 'Numérique', impression: 'Impressions', option: 'Options', creation: 'Créations' };
-export interface Product { id: string; category: Category; name: string; description: string | null; media_id: string | null; style_id: string | null; needs_composition: number; active: number; archived: number; sort: number; universe_ids: string[]; photos_per_unit: number | null; frame_for?: string | null; catalog_doc_id?: string | null; catalog_page?: number | null; thumb?: string | null; style_name?: string | null }
+export interface Product { id: string; category: Category; name: string; description: string | null; media_id: string | null; style_id: string | null; needs_composition: number; active: number; archived: number; sort: number; universe_ids: string[]; photos_per_unit: number | null; photo_slots?: string | null; frame_for?: string | null; catalog_doc_id?: string | null; catalog_page?: number | null; thumb?: string | null; style_name?: string | null }
 export interface Variant { id: string; product_id: string; name: string; format: string | null; finish: string | null; extra_cost_cents: number; preferred_supplier_product_id: string | null; active: number; archived: number; sort: number; universe_ids: string[]; /** Calculator composition (cost follows supplier prices). */ calc_json?: string | null }
 
 /* ---------- media */
@@ -159,9 +160,12 @@ export const listVariants = async (includeArchived = false, universeId?: string 
 
 export async function saveProduct(p: Partial<Product> & { name: string; category: Category }) {
   if (!p.name.trim()) throw new Error('Nom du produit obligatoire.');
+  const slots = parseSlots(p.photo_slots);
+  if (slots && slots.length < 2) throw new Error('Un pack détaillé a au moins deux parties (ex. Boule 1, Tirages 5) : sinon laissez le détail vide.');
   const row = { category: p.category, name: p.name.trim(), description: p.description ?? null, media_id: p.media_id ?? null, style_id: p.style_id || null,
     needs_composition: p.needs_composition ?? (p.category === 'option' ? 0 : 1), active: p.active ?? 1, archived: p.archived ?? 0,
-    photos_per_unit: p.photos_per_unit == null || (p.photos_per_unit as unknown) === '' ? null : Math.max(0, Math.round(Number(p.photos_per_unit))),
+    photos_per_unit: slots && (p.photos_per_unit ?? 0) > 1 ? slotsTotal(slots) : p.photos_per_unit == null || (p.photos_per_unit as unknown) === '' ? null : Math.max(0, Math.round(Number(p.photos_per_unit))),
+    photo_slots: slots && (p.photos_per_unit ?? 0) > 1 ? JSON.stringify(slots) : null,
     frame_for: p.category === 'option' && frameFor(p).length ? JSON.stringify(frameFor(p)) : null,
     catalog_doc_id: p.catalog_doc_id || null, catalog_page: p.catalog_doc_id && p.catalog_page ? Math.max(1, Math.round(Number(p.catalog_page))) : null };
   const linkStmts = (id: string) => (p.universe_ids ? setLinksStmts('product', id, p.universe_ids) : []);
@@ -186,7 +190,7 @@ export async function duplicateProduct(id: string): Promise<string> {
   const links = async (kind: 'product' | 'variant', ref: string) => (await sel<{ u: string }>('SELECT universe_id u FROM catalog_universes WHERE kind=? AND ref_id=?', [kind, ref])).map((r) => r.u);
   const uni = await links('product', id);
   const stmts = [insertStmt('products', { id: nid, category: p.category, name: `${p.name} (copie)`, description: p.description, media_id: p.media_id, style_id: p.style_id,
-    needs_composition: p.needs_composition, photos_per_unit: p.photos_per_unit, frame_for: p.frame_for ?? null, catalog_doc_id: p.catalog_doc_id ?? null, catalog_page: p.catalog_page ?? null, active: p.active, archived: 0, sort: n?.n ?? 0, created_at: now }), ...setLinksStmts('product', nid, uni)];
+    needs_composition: p.needs_composition, photos_per_unit: p.photos_per_unit, photo_slots: p.photo_slots ?? null, frame_for: p.frame_for ?? null, catalog_doc_id: p.catalog_doc_id ?? null, catalog_page: p.catalog_page ?? null, active: p.active, archived: 0, sort: n?.n ?? 0, created_at: now }), ...setLinksStmts('product', nid, uni)];
   for (const v of vars) {
     const vid = uid();
     stmts.push(insertStmt('product_variants', { id: vid, product_id: nid, name: v.name, format: v.format, finish: v.finish, extra_cost_cents: v.extra_cost_cents,

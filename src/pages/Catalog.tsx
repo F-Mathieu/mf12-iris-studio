@@ -15,6 +15,7 @@ import { DEFAULT_OFFERS_MAIL, DEFAULT_RECAP_MAIL } from '../lib/invoiceMail';
 import { IMAGE_FILTER, PDF_FILTER, pickFiles, type PickedFile } from '../lib/files';
 import { mimeOf } from '../lib/images';
 import { act } from '../lib/act';
+import { parseSlots } from '../lib/photos';
 
 const toBlob = (f: PickedFile) => new Blob([f.bytes as BlobPart], { type: mimeOf(f.name) });
 
@@ -411,9 +412,10 @@ function ProductEditor({ product, universes, onClose, onDuplicated }: { product:
                 onChange={(e) => setP({ ...p, photos_per_unit: e.target.value === '' ? null : e.target.value === 'all' ? 0 : e.target.value === '1' ? 1 : Math.max(2, p.photos_per_unit ?? 5) })}>
                 <option value="">Aucune (création iris, goodies…)</option><option value="1">1 photo par unité</option><option value="pack">Pack de plusieurs photos</option><option value="all">Toutes les photos</option>
               </Select>
-              {(p.photos_per_unit ?? 0) > 1 && <Input type="number" min={2} className="w-20" value={p.photos_per_unit ?? 5} onChange={(e) => setP({ ...p, photos_per_unit: Math.max(2, Number(e.target.value) || 2) })} />}
+              {(p.photos_per_unit ?? 0) > 1 && !parseSlots(p.photo_slots) && <Input type="number" min={2} className="w-20" value={p.photos_per_unit ?? 5} onChange={(e) => setP({ ...p, photos_per_unit: Math.max(2, Number(e.target.value) || 2) })} />}
             </div>
           </Field>
+          {(p.photos_per_unit ?? 0) > 1 && <PackSlotsEditor value={p.photo_slots ?? null} onChange={(json, total) => setP({ ...p, photo_slots: json, ...(total ? { photos_per_unit: total } : {}) })} />}
           <div className="space-y-2 pt-6">
             <Toggle checked={!!p.needs_composition} onChange={(v) => setP({ ...p, needs_composition: v ? 1 : 0 })} label="Rattaché à une création" />
             <Toggle checked={!!p.active} onChange={(v) => setP({ ...p, active: v ? 1 : 0 })} label="Actif" />
@@ -477,5 +479,37 @@ function ProductEditor({ product, universes, onClose, onDuplicated }: { product:
         )}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Parts of a photo pack (e.g. « Boule » 1 photo + « Tirages » 5 photos): at the sale, the photos are chosen part by part,
+ * so the order says which photo goes on which product. Empty = one list of photos.
+ */
+function PackSlotsEditor({ value, onChange }: { value: string | null; onChange: (json: string | null, total: number | null) => void }) {
+  const [rows, setRows] = useState<{ label: string; count: number }[]>(() => {
+    try { return value ? JSON.parse(value) : []; } catch { return []; }
+  });
+  const emit = (r: { label: string; count: number }[]) => {
+    setRows(r);
+    const ok = r.filter((x) => x.label.trim() && x.count > 0);
+    onChange(r.length ? JSON.stringify(r) : null, ok.length >= 2 ? ok.reduce((a, x) => a + x.count, 0) : null);
+  };
+  return (
+    <Field label="Détail du pack (facultatif)" className="col-span-2"
+      hint="Ex. « Boule » 1 photo + « Tirages » 5 photos : à la vente, les photos se choisissent partie par partie et la commande indique quelle photo va sur quel produit. Le nombre total de photos se met à jour.">
+      <div className="space-y-1.5">
+        {rows.map((r, k) => (
+          <div key={k} className="flex items-center gap-2">
+            <Input className="w-56" placeholder={k === 0 ? 'ex. Boule' : 'ex. Tirages'} value={r.label} onChange={(e) => emit(rows.map((x, j) => (j === k ? { ...x, label: e.target.value } : x)))} />
+            <Input type="number" min={1} className="w-20" value={r.count} onChange={(e) => emit(rows.map((x, j) => (j === k ? { ...x, count: Math.max(1, Number(e.target.value) || 1) } : x)))} />
+            <span className="text-[12px] text-mist-400">photo(s)</span>
+            <IconButton title="Retirer" onClick={() => emit(rows.filter((_, j) => j !== k))}><Trash2 className="size-4" /></IconButton>
+          </div>
+        ))}
+        <Button size="sm" variant="subtle" icon={<Plus className="size-3.5" />}
+          onClick={() => emit(rows.length ? [...rows, { label: '', count: 1 }] : [{ label: '', count: 1 }, { label: '', count: 1 }])}>{rows.length ? 'Ajouter une partie' : 'Détailler le pack'}</Button>
+      </div>
+    </Field>
   );
 }

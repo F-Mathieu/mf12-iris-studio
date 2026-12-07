@@ -32,17 +32,64 @@ export function parsePhotoNumbers(text: string, unique = true): string[] {
   return out;
 }
 
+/** Part of a photo pack (e.g. « Boule » 1 photo, « Tirages » 5 photos): the photos are chosen part by part. */
+export interface PhotoSlot { label: string; count: number }
+type SlotLine = { qty: number; photosPerUnit?: number | null; photoSlots?: PhotoSlot[] | null; photos?: string[] | null };
+
+/** Parts stored on a product (JSON); null when the pack has no detail. */
+export function parseSlots(json: string | null | undefined): PhotoSlot[] | null {
+  if (!json) return null;
+  try {
+    const v = (JSON.parse(json) as PhotoSlot[]).filter((x) => x && String(x.label ?? '').trim() && Number(x.count) > 0)
+      .map((x) => ({ label: String(x.label).trim(), count: Math.round(Number(x.count)) }));
+    return v.length ? v : null;
+  } catch { return null; }
+}
+/** Photos per unit given by the parts (their sum). */
+export const slotsTotal = (slots: PhotoSlot[]) => slots.reduce((a, x) => a + x.count, 0);
+
+/**
+ * Positions of each part in the line's photo list (unit by unit): photos[start .. start+count[.
+ * With parts, an empty string marks a photo not chosen yet, so each photo keeps its part.
+ */
+export function slotGroups(line: SlotLine): { label: string; start: number; count: number }[] | null {
+  const slots = line.photoSlots;
+  if (!slots?.length || !line.photosPerUnit) return null;
+  const out: { label: string; start: number; count: number }[] = [];
+  let start = 0;
+  for (let u = 0; u < line.qty; u++) for (const sl of slots) {
+    out.push({ label: line.qty > 1 ? `${sl.label} (pack ${u + 1})` : sl.label, start, count: sl.count });
+    start += sl.count;
+  }
+  return out;
+}
+
+/** Chosen photos (without the empty places of the parts). */
+export const chosenPhotos = (photos: string[] | null | undefined) => (photos ?? []).filter(Boolean);
+
 /** Photos to choose on a line: qty × photos per unit of the product (null = no photo, 0 = all the photos). */
-export const photosNeeded = (line: { qty: number; photosPerUnit?: number | null }) => (line.photosPerUnit ? line.qty * line.photosPerUnit : 0);
-export const photosMissing = (line: { qty: number; photosPerUnit?: number | null; photos?: string[] | null }) => Math.max(0, photosNeeded(line) - (line.photos?.length ?? 0));
+export const photosNeeded = (line: { qty: number; photosPerUnit?: number | null; photoSlots?: PhotoSlot[] | null }) =>
+  (line.photosPerUnit ? line.qty * (line.photoSlots?.length ? slotsTotal(line.photoSlots) : line.photosPerUnit) : 0);
+export const photosMissing = (line: SlotLine) => Math.max(0, photosNeeded(line) - chosenPhotos(line.photos).length);
 
 /** Text for documents: « Photos 002, 015 » + « 3 à choisir » / « toutes les photos » (empty if the line has no photos). */
-export function photosText(line: { qty: number; photosPerUnit?: number | null; photos?: string[] | null; printOrientation?: string | null }): string {
+export function photosText(line: SlotLine & { printOrientation?: string | null }): string {
   const o = line.printOrientation ? `format ${line.printOrientation}` : '';
   if (line.photosPerUnit == null) return o;
   if (line.photosPerUnit === 0) return ['toutes les photos', o].filter(Boolean).join(' · ');
+  const groups = slotGroups(line);
+  if (groups) {
+    // « Boule : 012 · Tirages : 003, 015 (3 à choisir) »
+    const parts = groups.map((g) => {
+      const nums = chosenPhotos((line.photos ?? []).slice(g.start, g.start + g.count));
+      const m = g.count - nums.length;
+      return `${g.label} : ${nums.map(fmtPhoto).join(', ')}${m ? `${nums.length ? ' ' : ''}(${m} à choisir)` : ''}`;
+    });
+    return [...parts, o].filter(Boolean).join(' · ');
+  }
+  const chosen = chosenPhotos(line.photos);
   const m = photosMissing(line);
-  return [line.photos?.length ? `photos ${line.photos.map(fmtPhoto).join(', ')}` : '', m ? `${m} à choisir` : '', o].filter(Boolean).join(' · ');
+  return [chosen.length ? `photos ${chosen.map(fmtPhoto).join(', ')}` : '', m ? `${m} à choisir` : '', o].filter(Boolean).join(' · ');
 }
 
 /**

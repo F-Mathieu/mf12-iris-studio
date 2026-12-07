@@ -54,6 +54,8 @@ export interface CartItem {
   photoSessionId?: string | null;
   /** From the product: photos per unit (null = none, 0 = all the photos). Not stored on the line. */
   photosPerUnit?: number | null;
+  /** From the product: parts of a photo pack (photos chosen part by part). Not stored on the line. */
+  photoSlots?: import('./photos').PhotoSlot[] | null;
   /** Photo print: vertical or horizontal (3:2). */
   printOrientation?: 'vertical' | 'horizontal' | null;
   qty: number;

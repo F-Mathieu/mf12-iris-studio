@@ -161,6 +161,28 @@ describe('export Lightroom', async () => {
   });
 });
 
+describe('pack détaillé (Boule 1 + Tirages 5)', async () => {
+  const P = await import('../lib/photos');
+  const slots = P.parseSlots(JSON.stringify([{ label: 'Boule', count: 1 }, { label: 'Tirages', count: 5 }, { label: '', count: 2 }]))!;
+  it('parties lues, total, places de chaque partie', () => {
+    expect(slots).toEqual([{ label: 'Boule', count: 1 }, { label: 'Tirages', count: 5 }]);
+    expect(P.parseSlots('pas du json')).toBeNull();
+    expect(P.slotsTotal(slots)).toBe(6);
+    expect(P.slotGroups({ qty: 2, photosPerUnit: 6, photoSlots: slots })).toEqual([
+      { label: 'Boule (pack 1)', start: 0, count: 1 }, { label: 'Tirages (pack 1)', start: 1, count: 5 },
+      { label: 'Boule (pack 2)', start: 6, count: 1 }, { label: 'Tirages (pack 2)', start: 7, count: 5 }]);
+    expect(P.slotGroups({ qty: 1, photosPerUnit: 6, photoSlots: null })).toBeNull();
+  });
+  it('places vides = à choisir ; texte des documents par partie', () => {
+    const line = { qty: 1, photosPerUnit: 6, photoSlots: slots, photos: ['12', '3', '15', '', '', ''] };
+    expect(P.chosenPhotos(line.photos)).toEqual(['12', '3', '15']);
+    expect(P.photosNeeded(line)).toBe(6);
+    expect(P.photosMissing(line)).toBe(3);
+    expect(P.photosText(line)).toBe('Boule : 012 · Tirages : 003, 015 (3 à choisir)');
+    expect(P.photosText({ ...line, photos: ['', '3', '', '', '', ''] })).toBe('Boule : (1 à choisir) · Tirages : 003 (4 à choisir)');
+  });
+});
+
 describe('filtre des notes', async () => {
   const { matchRating, ratedFor } = await import('../lib/photos');
   it('note exacte, « Notées » = toutes les photos notées', () => {

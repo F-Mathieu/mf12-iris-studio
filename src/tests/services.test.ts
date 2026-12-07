@@ -1477,6 +1477,28 @@ describe('catalogue : supprimer un produit', () => {
   });
 });
 
+describe('catalogue : pack détaillé en parties (Boule 1 + Tirages 5)', () => {
+  it('photos par pack = somme des parties ; une seule partie refusée ; chaque photo garde sa partie dans la commande', async () => {
+    const { saveProduct, duplicateProduct } = await import('../services/catalog');
+    const slots = JSON.stringify([{ label: 'Boule', count: 1 }, { label: 'Tirages', count: 5 }]);
+    await expect(saveProduct({ name: 'Pack 1 partie', category: 'impression', photos_per_unit: 3, photo_slots: JSON.stringify([{ label: 'Tirages', count: 3 }]) })).rejects.toThrow(/deux parties/);
+    const pid = await saveProduct({ name: 'Pack magie de Noël', category: 'impression', photos_per_unit: 2, photo_slots: slots });
+    const get = async (id: string) => (await listProducts(true)).find((p) => p.id === id)!;
+    expect(await get(pid)).toMatchObject({ photos_per_unit: 6, photo_slots: slots });
+    expect((await get(await duplicateProduct(pid))).photo_slots).toBe(slots);
+    // 1 photo per unit → no parts kept
+    expect((await get(await saveProduct({ name: 'Tirage seul', category: 'impression', photos_per_unit: 1, photo_slots: slots }))).photo_slots).toBeNull();
+    const [v] = (await listVariants(true)).filter((x) => x.product_id === pid);
+    const x = await setupSale();
+    const photos = ['12', '3', '15', '', '', ''];
+    const id = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: v.id, productId: pid, category: 'impression', productName: 'Pack magie de Noël', variantName: v.name, compositionKey: null, qty: 1, unitPriceCents: 5000, unitCostCents: 0, photos }] }, 'brouillon');
+    const [it] = (await loadCart(id.id)).items;
+    expect(it.photos).toEqual(photos);
+    expect(it.photoSlots).toEqual(JSON.parse(slots));
+    expect(it.photosPerUnit).toBe(6);
+  });
+});
+
 describe('catalogue : cadre proposé sous des impressions', () => {
   it('frame_for enregistré sur un produit Options, ignoré pour les autres catégories, copié à la duplication', async () => {
     const { saveProduct, frameFor, duplicateProduct } = await import('../services/catalog');

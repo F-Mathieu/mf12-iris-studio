@@ -1,5 +1,5 @@
 import { auditStmt, batch, insertStmt, nowIso, sel, uid, updateStmt } from './base';
-import { photosText } from '../lib/photos';
+import { parseSlots, photosText } from '../lib/photos';
 import { variantCosts } from './suppliers';
 import type { Stmt } from '../lib/db/types';
 
@@ -17,7 +17,7 @@ export interface Task {
   id: string; kind: 'composition' | 'item'; status: TaskStatus; notes: string | null; updated_at: string; priority: number; rank: number | null; deleted_at: string | null;
   order_id: string; order_number: string; internal_notes: string | null; session_id: string; session_name: string; family_id: string; family_name: string; desired_delivery: string | null;
   composition_id: string | null; style_id: string | null; style_name: string | null; iris_count: number | null; participant_ids: string | null; participant_names: string | null; instructions: string | null; orientation: import('../lib/formatsGuide').Orientation | null;
-  order_item_id: string | null; item_product: string | null; item_variant: string | null; item_qty: number | null; item_category: string | null; item_photos: string | null; item_ppu: number | null; item_orientation: string | null;
+  order_item_id: string | null; item_product: string | null; item_variant: string | null; item_qty: number | null; item_category: string | null; item_photos: string | null; item_ppu: number | null; item_slots: string | null; item_orientation: string | null;
   example_thumb: string | null;
   items: TaskItem[]; refs: { participant: string; reference: string; file_path: string | null }[]; hasPrint: boolean;
 }
@@ -30,7 +30,7 @@ export async function listTasks(f: { sessionId?: string; status?: string; delete
     `SELECT t.*, o.number order_number, o.internal_notes, o.session_id, s.name session_name, o.family_id, fa.name family_name, o.desired_delivery,
        c.style_id, c.style_name, c.iris_count, c.participant_ids, c.participant_names, c.instructions, c.orientation,
        i.product_name item_product, i.variant_name item_variant, i.qty item_qty, i.category item_category, i.photos item_photos, i.orientation item_orientation,
-       (SELECT photos_per_unit FROM products pr WHERE pr.id=i.product_id) item_ppu, NULL example_thumb
+       (SELECT photos_per_unit FROM products pr WHERE pr.id=i.product_id) item_ppu, (SELECT photo_slots FROM products pr WHERE pr.id=i.product_id) item_slots, NULL example_thumb
      FROM production_tasks t JOIN orders o ON o.id=t.order_id JOIN sessions s ON s.id=o.session_id JOIN families fa ON fa.id=o.family_id
      LEFT JOIN order_compositions c ON c.id=t.composition_id LEFT JOIN order_items i ON i.id=t.order_item_id
      WHERE ${w.join(' AND ')} ORDER BY s.date DESC, fa.name COLLATE NOCASE, o.number`, p);
@@ -152,8 +152,8 @@ export async function updateSupplierOrder(id: string, d: Partial<Pick<SupplierOr
 }
 
 /** « photos 002, 015 · 3 à choisir » for an item task (production sheet, board). */
-export const taskPhotos = (t: Pick<Task, 'item_qty' | 'item_photos' | 'item_ppu' | 'item_orientation'>) =>
-  photosText({ qty: t.item_qty ?? 0, photosPerUnit: t.item_ppu, photos: t.item_photos ? JSON.parse(t.item_photos) : null, printOrientation: t.item_orientation });
+export const taskPhotos = (t: Pick<Task, 'item_qty' | 'item_photos' | 'item_ppu' | 'item_orientation'> & { item_slots?: string | null }) =>
+  photosText({ qty: t.item_qty ?? 0, photosPerUnit: t.item_ppu, photoSlots: parseSlots(t.item_slots), photos: t.item_photos ? JSON.parse(t.item_photos) : null, printOrientation: t.item_orientation });
 
 /**
  * Families to remind: one row per order with tasks « en attente validation client » (BAT / montage sent),
