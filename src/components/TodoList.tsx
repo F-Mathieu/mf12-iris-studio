@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Camera, Check, ChevronDown, ClipboardList, Flag, Heart, ListChecks, Pencil, Plus, Repeat, ShoppingBag, Trash2, User, X } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Modal, Select, Textarea, cx, useAsync, useConfirm, useDebounced } from './ui';
@@ -126,17 +127,18 @@ function StepsEditor({ steps, onChange }: { steps: TodoStep[]; onChange: (s: Tod
 }
 
 /** Create / edit a task (all its details). `init` = new task prefilled (e.g. linked to an order). */
-export function TodoDialog({ todo, init, onClose, onSaved }: { todo?: Todo | null; init?: TodoInput; onClose: () => void; onSaved: () => void }) {
+export function TodoDialog({ todo, init, familyName, onClose, onSaved }: { todo?: Todo | null; init?: TodoInput; familyName?: string | null; onClose: () => void; onSaved: () => void }) {
   const labels = useAsync(() => listTodoLabels(), []);
   const [t, setT] = useState<TodoInput>(() => todo ? {
     id: todo.id, title: todo.title, notes: todo.notes, due_date: todo.due_date, priority: todo.priority, label_id: todo.label_id, family_id: todo.family_id,
     order_id: todo.order_id, wedding_id: todo.wedding_id, session_id: todo.session_id, repeat: todo.repeat, steps: parseSteps(todo.steps),
   } : { title: '', priority: 0, steps: [], ...init });
-  const [family, setFamily] = useState<string | null>(todo?.family ?? null);
+  const [family, setFamily] = useState<string | null>(todo?.family ?? familyName ?? null);
+  const [typed, setTyped] = useState('');
   const links = todo ? [todo.order_number && `commande ${todo.order_number}`, todo.wedding && `mariage ${todo.wedding}`, todo.session && `séance ${todo.session}`].filter(Boolean) : [];
   return (
     <Modal open onClose={onClose} title={todo ? 'Modifier la tâche' : 'Nouvelle tâche'} size="lg"
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!t.title.trim()} onClick={() => act(() => saveTodo(t), 'Tâche enregistrée').then(onSaved)}>Enregistrer</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!t.title.trim()} onClick={() => act(async () => saveTodo({ ...t, family_id: await resolveFamily(t.family_id, typed) }), 'Tâche enregistrée').then((r) => { if (r !== undefined) onSaved(); })}>Enregistrer</Button></>}>
       <div className="space-y-4">
         <Field label="Tâche"><Input autoFocus value={t.title} onChange={(e) => setT({ ...t, title: e.target.value })} /></Field>
         <Field label="Notes"><Textarea rows={2} value={t.notes ?? ''} onChange={(e) => setT({ ...t, notes: e.target.value })} /></Field>
@@ -149,7 +151,7 @@ export function TodoDialog({ todo, init, onClose, onSaved }: { todo?: Todo | nul
         {t.repeat && <div className="-mt-2 text-[12px] text-mist-400">Une fois terminée, la tâche revient {TODO_REPEAT[t.repeat].toLowerCase()} (à partir de son échéance, sinon de la date du jour).</div>}
         <Field label="Sous-tâches"><StepsEditor steps={t.steps ?? []} onChange={(s) => setT({ ...t, steps: s })} /></Field>
         <div className="flex flex-wrap items-end gap-4">
-          {!t.order_id && !t.wedding_id && <Field label="Client"><FamilyPick value={t.family_id ?? null} name={family} onChange={(id, name) => { setT({ ...t, family_id: id }); setFamily(name); }} /></Field>}
+          {!t.order_id && !t.wedding_id && <Field label="Client"><FamilyPick value={t.family_id ?? null} name={family} onTyped={setTyped} onChange={(id, name) => { setT({ ...t, family_id: id }); setFamily(name); }} /></Field>}
           {!!links.length && <div className="pb-2 text-[12.5px] text-mist-400">Liée à : {links.join(' · ')}</div>}
         </div>
       </div>
@@ -157,26 +159,48 @@ export function TodoDialog({ todo, init, onClose, onSaved }: { todo?: Todo | nul
   );
 }
 
-/** Optional client of a task: search by name, phone, e-mail. */
-export function FamilyPick({ value, name, onChange }: { value: string | null; name: string | null; onChange: (id: string | null, name: string | null) => void }) {
+/** Client typed but not picked in the list: the only match (or exact name) is taken, otherwise the user is asked to choose. */
+export async function resolveFamily(familyId: string | null | undefined, typed: string): Promise<string | null> {
+  return (await resolveFamilyName(familyId, typed))?.id ?? null;
+}
+export async function resolveFamilyName(familyId: string | null | undefined, typed: string): Promise<{ id: string; name: string | null } | null> {
+  if (familyId || !typed.trim()) return familyId ? { id: familyId, name: null } : null;
+  const found = await searchFamilies(typed, 20);
+  const exact = found.filter((f) => f.name.trim().toLowerCase() === typed.trim().toLowerCase());
+  if (found.length === 1) return { id: found[0].id, name: found[0].name };
+  if (exact.length === 1) return { id: exact[0].id, name: exact[0].name };
+  throw new Error(found.length ? `Plusieurs clients correspondent à « ${typed.trim()} » : choisissez-le dans la liste.` : `Aucun client « ${typed.trim()} » : vérifiez le nom ou créez la fiche dans Clients.`);
+}
+
+/**
+ * Optional client of a task: search by name, phone, e-mail; click or Entrée picks it.
+ * The list floats above the page (not cut by a window); `onTyped` reports text typed but not picked yet.
+ */
+export function FamilyPick({ value, name, onChange, onTyped }: { value: string | null; name: string | null; onChange: (id: string | null, name: string | null) => void; onTyped?: (q: string) => void }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const found = useAsync(async () => (dq.trim().length >= 2 ? searchFamilies(dq, 8) : []), [dq]);
+  const [box, setBox] = useState<DOMRect | null>(null);
+  const ref = useRef<HTMLInputElement>(null);
+  const type = (v: string) => { setQ(v); onTyped?.(v); setBox(ref.current?.getBoundingClientRect() ?? null); };
+  const pick = (id: string, n: string) => { onChange(id, n); setQ(''); onTyped?.(''); };
   if (value) return (
-    <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ink-600 px-2.5 text-[13px]"><User className="size-3.5 text-mist-400" />{name ?? 'Client'}
+    <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-2.5 text-[13px]"><User className="size-3.5 text-gold-300" />{name ?? 'Client'}
       <button type="button" title="Retirer le client" className="text-mist-500 hover:text-red-300" onClick={() => onChange(null, null)}><X className="size-3.5" /></button></span>
   );
+  const list = q.trim().length >= 2 ? found.data ?? [] : [];
   return (
     <div className="relative">
-      <Input className="w-48" placeholder="Client (facultatif)" value={q} onChange={(e) => setQ(e.target.value)} />
-      {!!found.data?.length && (
-        <div className="absolute z-20 mt-1 w-64 overflow-hidden rounded-lg border border-ink-600 bg-ink-850 shadow-xl">
-          {found.data.map((f) => (
-            <button key={f.id} type="button" onClick={() => { onChange(f.id, f.name); setQ(''); }}
+      <Input ref={ref} className="w-48" placeholder="Client (facultatif)" value={q} onChange={(e) => type(e.target.value)} onFocus={() => setBox(ref.current?.getBoundingClientRect() ?? null)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && list.length) { e.preventDefault(); e.stopPropagation(); pick(list[0].id, list[0].name); } }} />
+      {!!list.length && box && createPortal(
+        <div className="fixed z-[80] w-64 overflow-hidden rounded-lg border border-ink-600 bg-ink-850 shadow-xl" style={{ top: box.bottom + 4, left: box.left }}>
+          {list.map((f) => (
+            <button key={f.id} type="button" onMouseDown={(e) => { e.preventDefault(); pick(f.id, f.name); }}
               className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-ink-700">{f.name}{f.contact_first_name ? <span className="text-mist-400"> · {f.contact_first_name}</span> : null}</button>
           ))}
-        </div>
-      )}
+        </div>, document.body)}
+      {q.trim().length >= 2 && found.data && !found.data.length && <div className="absolute mt-1 text-[11.5px] text-amber-300">Aucun client trouvé</div>}
     </div>
   );
 }

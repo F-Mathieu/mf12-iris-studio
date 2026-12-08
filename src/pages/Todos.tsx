@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ClipboardList, ListTodo, Plus, SlidersHorizontal, Tag, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, Empty, IconButton, Input, Loading, Modal, PageHeader, Segmented, Tabs, cx, useAsync, useConfirm } from '../components/ui';
 import { ColorInput } from '../components/ClientFlagsSettings';
-import { ApplyTemplateDialog, FamilyPick, LabelSelect, PrioritySelect, TemplatesDialog, TodoDialog, TodoRow } from '../components/TodoList';
+import { ApplyTemplateDialog, FamilyPick, resolveFamily, resolveFamilyName, LabelSelect, PrioritySelect, TemplatesDialog, TodoDialog, TodoRow } from '../components/TodoList';
 import {
   clearDoneTodos, deleteTodoLabel, getTodo, listTodoLabels, listTodos, saveTodo, saveTodoLabel, todoBucket, todoCounts,
   TODO_BUCKETS, TODO_PRIORITIES, type Todo, type TodoBucket, type TodoInput, type TodoLabel,
@@ -40,7 +40,7 @@ export default function Todos() {
     : group === 'label' ? [...(labels.data ?? []).map((l) => ({ key: l.id, title: l.name, color: l.color, items: rows.filter((t) => t.label_id === l.id) })), { key: 'none', title: 'Sans libellé', items: rows.filter((t) => !t.label_id) }]
     : (Object.keys(TODO_BUCKETS) as TodoBucket[]).map((b) => ({ key: b, title: TODO_BUCKETS[b], color: b === 'retard' ? '#fcd34d' : undefined, items: rows.filter((t) => todoBucket(t, today) === b).sort((x, y) => (x.due_date ?? '').localeCompare(y.due_date ?? '') || y.priority - x.priority) }));
   const rowProps = { today, onChanged: reload, onEdit: setEdit };
-  const [details, setDetails] = useState<TodoInput | null>(null);
+  const [details, setDetails] = useState<{ init: TodoInput; name: string | null } | null>(null);
   const [templates, setTemplates] = useState<'manage' | 'apply' | null>(null);
   return (
     <>
@@ -82,7 +82,7 @@ export default function Todos() {
         </div>
       )}
       {edit && <TodoDialog todo={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
-      {details && <TodoDialog init={details} onClose={() => setDetails(null)} onSaved={() => { setDetails(null); reload(); }} />}
+      {details && <TodoDialog init={details.init} familyName={details.name} onClose={() => setDetails(null)} onSaved={() => { setDetails(null); reload(); }} />}
       {templates === 'manage' && <TemplatesDialog onClose={() => setTemplates(null)} />}
       {templates === 'apply' && <ApplyTemplateDialog onClose={() => setTemplates(null)} onDone={() => { setTemplates(null); reload(); }} />}
       {manage && <LabelsDialog onClose={() => { setManage(false); reload(); }} />}
@@ -100,12 +100,15 @@ function Chip({ active, color, onClick, children }: { active: boolean; color?: s
 }
 
 /** One line to add a task: title (Entrée), optional date, priority, label and client; « options » opens the full form (repeat, sub-tasks). */
-function QuickAdd({ labels, defaultLabel, onAdded, onDetails }: { labels: TodoLabel[]; defaultLabel: string | null; onAdded: () => void; onDetails: (t: TodoInput) => void }) {
+function QuickAdd({ labels, defaultLabel, onAdded, onDetails }: { labels: TodoLabel[]; defaultLabel: string | null; onAdded: () => void; onDetails: (d: { init: TodoInput; name: string | null }) => void }) {
   const empty: TodoInput = { title: '', due_date: null, priority: 0, label_id: null, family_id: null };
   const [t, setT] = useState<TodoInput>(empty);
   const [family, setFamily] = useState<string | null>(null);
+  const [typed, setTyped] = useState('');
+  const [k, setK] = useState(0); // remounts the client field after adding
   const label = t.label_id != null ? t.label_id : defaultLabel;
-  const add = () => { if (t.title.trim()) act(() => saveTodo({ ...t, label_id: label }), 'Tâche ajoutée').then(() => { setT({ ...empty, label_id: t.label_id }); setFamily(null); onAdded(); }); };
+  const reset = () => { setT({ ...empty, label_id: t.label_id }); setFamily(null); setTyped(''); setK((x) => x + 1); };
+  const add = () => { if (t.title.trim()) act(async () => saveTodo({ ...t, label_id: label, family_id: await resolveFamily(t.family_id, typed) }), 'Tâche ajoutée').then((r) => { if (r !== undefined) { reset(); onAdded(); } }); };
   return (
     <Card className="mb-5 flex flex-wrap items-center gap-2 px-4 py-3">
       <Plus className="size-4 text-mist-400" />
@@ -114,8 +117,8 @@ function QuickAdd({ labels, defaultLabel, onAdded, onDetails }: { labels: TodoLa
       <Input type="date" className="w-40" title="Échéance (facultatif)" value={t.due_date ?? ''} onChange={(e) => setT({ ...t, due_date: e.target.value || null })} />
       <PrioritySelect className="w-40" value={t.priority ?? 0} onChange={(v) => setT({ ...t, priority: v })} />
       <LabelSelect className="w-40" value={label ?? null} labels={labels} onChange={(v) => setT({ ...t, label_id: v ?? '' })} />
-      <FamilyPick value={t.family_id ?? null} name={family} onChange={(id, name) => { setT({ ...t, family_id: id }); setFamily(name); }} />
-      <IconButton title="Plus d’options : répétition, sous-tâches, notes" onClick={() => { onDetails({ ...t, label_id: label }); setT({ ...empty, label_id: t.label_id }); setFamily(null); }}><SlidersHorizontal className="size-4" /></IconButton>
+      <FamilyPick key={k} value={t.family_id ?? null} name={family} onTyped={setTyped} onChange={(id, name) => { setT({ ...t, family_id: id }); setFamily(name); }} />
+      <IconButton title="Plus d’options : répétition, sous-tâches, notes" onClick={() => act(async () => { const f = await resolveFamilyName(t.family_id, typed); onDetails({ init: { ...t, label_id: label, family_id: f?.id ?? null }, name: f?.name ?? family }); }).then((r) => { if (r !== undefined) reset(); })}><SlidersHorizontal className="size-4" /></IconButton>
       <Button variant="gold" onClick={add} disabled={!t.title.trim()}>Ajouter</Button>
     </Card>
   );
