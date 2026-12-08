@@ -2,12 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PhoneAutoSync } from './PhoneCalendar';
 import { DocThemeLoader } from './DocThemeCard';
-import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift } from 'lucide-react';
+import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo } from 'lucide-react';
 import { Button, Field, Modal, Select, useAsync, cx } from './ui';
 import { listSessions } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
 import { useApp } from '../store';
 import { act } from '../lib/act';
+import { todoCounts } from '../services/todos';
 
 type NavItem = { to: string; label: string; icon: typeof Camera };
 /** Groups of the side menu: title (none for the first), collapsible (state remembered on this Mac). */
@@ -15,6 +16,7 @@ const NAV: { title?: string; collapsible?: boolean; items: NavItem[] }[] = [
   { items: [
     { to: '/', label: 'Tableau de bord', icon: LayoutDashboard },
     { to: '/agenda', label: 'Agenda', icon: CalendarDays },
+    { to: '/a-faire', label: 'À faire', icon: ListTodo },
     { to: '/seances', label: 'Séances', icon: Camera },
     { to: '/mariages', label: 'Mariages', icon: CalendarHeart },
     { to: '/planning', label: 'Planning', icon: CalendarClock },
@@ -43,6 +45,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const [present, setPresent] = useState(false);
   const { settings } = useApp();
   const { pathname } = useLocation();
+  // tasks late or due today: number next to « À faire » (refreshed on each page change)
+  const todos = useAsync(() => todoCounts(), [pathname]);
   const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(NAV.filter((g) => g.collapsible).map((g) => [g.title!, readOpen(g.title!)])));
   const toggle = (k: string) => setOpen((o) => { const v = !o[k]; try { localStorage.setItem(`nav_open_${k}`, v ? '1' : '0'); } catch { /* ignore */ } return { ...o, [k]: v }; });
   return (
@@ -69,7 +73,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => cx(
                   'group flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium transition',
                   isActive ? 'bg-ink-750 text-mist-100 shadow-[inset_2px_0_0_var(--color-gold-500)]' : 'text-mist-300 hover:bg-ink-800 hover:text-mist-100')}>
-                  {({ isActive }) => <><n.icon className={cx('size-[17px]', isActive ? 'text-gold-400' : 'text-mist-400 group-hover:text-mist-200')} strokeWidth={1.75} />{n.label}</>}
+                  {({ isActive }) => <><n.icon className={cx('size-[17px]', isActive ? 'text-gold-400' : 'text-mist-400 group-hover:text-mist-200')} strokeWidth={1.75} />{n.label}{n.to === '/a-faire' && !!todos.data?.due && <span className="ml-auto rounded-full bg-amber-500/20 px-1.5 text-[11px] text-amber-300 tabular" title="En retard ou pour aujourd’hui">{todos.data.due}</span>}</>}
                 </NavLink>
               ))}
             </div>

@@ -93,7 +93,7 @@ export default function Dashboard() {
   );
 }
 
-const GROUPS: Record<Reminder['group'], string> = { livraison: 'Livraisons', fiche: 'Fiches jour J', echeance: 'Échéances de paiement', devis: 'Devis expirés', bat: 'BAT en attente de validation', rappel: 'Rappels d’agenda' };
+const GROUPS: Record<Reminder['group'], string> = { tache: 'À faire', livraison: 'Livraisons', fiche: 'Fiches jour J', echeance: 'Échéances de paiement', devis: 'Devis expirés', bat: 'BAT en attente de validation', rappel: 'Rappels d’agenda' };
 
 const SRC: Partial<Record<AgendaItem['source'], { label: string; dot: string }>> = {
   seance: { label: 'Séance', dot: 'bg-gold-400' }, rdv: { label: 'RDV vente', dot: 'bg-sky-400' }, mariage: { label: 'Mariage', dot: 'bg-rose-400' },
@@ -231,7 +231,7 @@ function RemindersCard({ list, onOpen, onAgenda }: { list: Reminder[]; onOpen: (
   const late = list.filter((r) => r.late).length;
   return (
     <Card className={cx(late > 0 && 'border-amber-400/40')}>
-      <CardHeader title={`À faire${late ? ` — ${late} en retard` : ''}`} subtitle="Livraisons, fiches du jour J, échéances de paiement, devis expirés, rappels de l’agenda."
+      <CardHeader title={`À faire${late ? ` — ${late} en retard` : ''}`} subtitle="Vos tâches, livraisons, fiches du jour J, échéances de paiement, devis expirés, rappels de l’agenda."
         actions={<Button size="sm" variant="ghost" onClick={onAgenda}>Agenda<ArrowRight className="size-3.5" /></Button>} />
       <div className="grid grid-cols-2 gap-x-6 px-5 py-3">
         {(Object.keys(GROUPS) as Reminder['group'][]).filter((g) => list.some((r) => r.group === g)).map((g) => (

@@ -2145,3 +2145,42 @@ describe('brochures mariage', () => {
     expect((await B.brochureFiles('photo_video')).map((f) => f.name)).toEqual(['Brochure photo 2027.pdf']);
   });
 });
+
+describe('liste « À faire »', () => {
+  it('ajout, tri (prioritaire puis échéance), terminer / reprendre, rappel au tableau de bord, client supprimé', async () => {
+    const T = await import('../services/todos');
+    const { reminders } = await import('../services/agenda');
+    const { saveFamily } = await import('../services/families');
+    await expect(T.saveTodo({ title: '  ' })).rejects.toThrow(/tâche/);
+    const day = '2026-12-08';
+    const fam = await saveFamily(null, { name: 'Famille Todo' } as never);
+    const late = await T.saveTodo({ title: 'Relancer le labo', due_date: '2026-12-01' });
+    const later = await T.saveTodo({ title: 'Commander les boules', due_date: '2026-12-20', family_id: fam });
+    const urgent = await T.saveTodo({ title: 'Payer URSSAF', priority: 1 });
+    const free = await T.saveTodo({ title: 'Ranger le studio' });
+    const open = await T.listTodos('open');
+    expect(open.filter((t) => [late, later, urgent, free].includes(t.id)).map((t) => t.id)).toEqual([urgent, late, later, free]);
+    expect(open.find((t) => t.id === later)!.family).toBe('Famille Todo');
+    expect(T.todoBucket({ due_date: '2026-12-01' }, day)).toBe('retard');
+    expect(T.todoBucket({ due_date: day }, day)).toBe('aujourdhui');
+    expect(T.todoBucket({ due_date: '2026-12-14' }, day)).toBe('semaine');
+    expect(T.todoBucket({ due_date: '2026-12-20' }, day)).toBe('plus_tard');
+    expect(T.todoBucket({ due_date: null }, day)).toBe('sans_date');
+    const rem = (await reminders(day)).filter((r) => r.group === 'tache');
+    expect(rem.map((r) => r.key)).toEqual([`todo:${late}`]);
+    expect(rem[0].late).toBe(true);
+    expect((await T.todoCounts(day))).toMatchObject({ due: 1 });
+    await T.setTodoDone(late, true);
+    expect((await reminders(day)).some((r) => r.group === 'tache')).toBe(false);
+    expect((await T.listTodos('done')).map((t) => t.id)).toContain(late);
+    await T.setTodoDone(late, false);
+    expect((await T.listTodos('open')).map((t) => t.id)).toContain(late);
+    await T.saveTodo({ id: later, title: 'Commander les boules (x12)', family_id: null });
+    expect((await T.listTodos('open')).find((t) => t.id === later)).toMatchObject({ title: 'Commander les boules (x12)', family_id: null });
+    await T.setTodoDone(free, true);
+    await T.clearDoneTodos();
+    expect((await T.listTodos('done')).length).toBe(0);
+    await T.deleteTodo(urgent);
+    expect((await T.listTodos('open')).some((t) => t.id === urgent)).toBe(false);
+  });
+});
