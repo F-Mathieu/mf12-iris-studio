@@ -1,6 +1,7 @@
 import { RichView } from '../components/RichEditor';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { TodoPanel } from '../components/TodoList';
 import { toast } from 'sonner';
 import { Ban, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, useAsync, useConfirm, cx } from '../components/ui';
@@ -205,6 +206,7 @@ export default function OrderDetail() {
             </Card>
           )}
           <InternalNotes orderId={id} notes={o.internal_notes} onSaved={d.reload} />
+          <TodoPanel link={{ orderId: id }} />
           {/* Internal data (cost, margin): folded by default — this page is often open in front of clients. */}
           <Card>
             <button type="button" onClick={() => setShowInternal((x) => !x)} className="flex w-full items-center justify-between px-5 py-2.5 text-[12px] text-mist-500 hover:text-mist-300">

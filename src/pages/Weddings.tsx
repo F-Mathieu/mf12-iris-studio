@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { TodoPanel } from '../components/TodoList';
 import { RichEditor } from '../components/RichEditor';
 import { plainToRich } from '../lib/richText';
 import { addAttachment, guessKind } from '../services/attachments';
@@ -103,7 +104,7 @@ function WeddingForm({ initial, weddingId, onClose, onSave }: { initial?: Partia
   );
 }
 
-type Tab = 'devis' | 'jourj' | 'livraisons' | 'album';
+type Tab = 'devis' | 'jourj' | 'livraisons' | 'album' | 'taches';
 
 function WeddingDetail({ id }: { id: string }) {
   const nav = useNavigate();
@@ -125,11 +126,12 @@ function WeddingDetail({ id }: { id: string }) {
           </Select>
           {x.order_status !== 'validee' && <IconButton title="Supprimer le projet" onClick={async () => (await confirm({ title: `Supprimer le projet « ${coupleName(x)} » ?`, text: 'Le devis en brouillon est supprimé. Les devis déjà numérotés restent dans le registre.', danger: true, confirm: 'Supprimer' })) && (await act(() => deleteWedding(id), 'Projet supprimé')) !== undefined && nav('/mariages')}><Trash2 className="size-4" /></IconButton>}
         </>} />
-      <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ id: 'devis', label: 'Devis & contrat' }, { id: 'jourj', label: 'Fiche jour J' }, { id: 'livraisons', label: 'Livraisons' }, { id: 'album', label: 'Album' }]} />
+      <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ id: 'devis', label: 'Devis & contrat' }, { id: 'jourj', label: 'Fiche jour J' }, { id: 'livraisons', label: 'Livraisons' }, { id: 'album', label: 'Album' }, { id: 'taches', label: 'À faire' }]} />
       {tab === 'devis' && <QuoteTab w={x} reload={reload} />}
       {tab === 'jourj' && <InfoTab w={x} reload={reload} />}
       {tab === 'livraisons' && <DeliveryTab w={x} reload={reload} />}
       {tab === 'album' && <AlbumTab w={x} reload={reload} />}
+      {tab === 'taches' && <TodoPanel link={{ weddingId: x.id }} refDate={x.date} kind="mariage" title="À faire pour ce mariage" />}
       {edit && <WeddingForm weddingId={x.id} initial={{ partner1: x.partner1, partner2: x.partner2, email: x.email, phone: x.phone, date: x.date, location: x.location, services: x.services, notes: x.notes }}
         onClose={() => setEdit(false)} onSave={async (d) => { if (await act(() => updateWedding(id, d), 'Mariage mis à jour') !== undefined) { setEdit(false); reload(); } }} />}
     </>

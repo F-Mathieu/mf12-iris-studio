@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PhoneAutoSync } from './PhoneCalendar';
 import { DocThemeLoader } from './DocThemeCard';
-import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo } from 'lucide-react';
+import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo, Search } from 'lucide-react';
 import { Button, Field, Modal, Select, useAsync, cx } from './ui';
 import { listSessions } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
 import { useApp } from '../store';
 import { act } from '../lib/act';
 import { todoCounts } from '../services/todos';
+import { CommandPalette } from './CommandPalette';
 
 type NavItem = { to: string; label: string; icon: typeof Camera };
 /** Groups of the side menu: title (none for the first), collapsible (state remembered on this Mac). */
@@ -43,6 +44,7 @@ const readOpen = (k: string) => { try { return localStorage.getItem(`nav_open_${
 
 export function Layout({ children }: { children: ReactNode }) {
   const [present, setPresent] = useState(false);
+  const [search, setSearch] = useState(false);
   const { settings } = useApp();
   const { pathname } = useLocation();
   // tasks late or due today: number next to « À faire » (refreshed on each page change)
@@ -59,6 +61,12 @@ export function Layout({ children }: { children: ReactNode }) {
           <div className="font-display text-[30px] leading-none font-semibold tracking-tight text-gold-400">{settings.business_name || 'MF/1.2'}</div>
           <div className="mt-1 text-[10.5px] font-medium tracking-[0.32em] text-mist-400">STUDIO</div>
         </div>
+        <div className="px-3 pb-4">
+          <button type="button" onClick={() => setSearch(true)} title="Recherche globale (⌘K)"
+            className="flex w-full items-center gap-2.5 rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-[13px] text-mist-400 hover:border-ink-600 hover:text-mist-200">
+            <Search className="size-4" /><span className="flex-1 text-left">Rechercher…</span><kbd className="text-[11px] text-mist-500">⌘K</kbd></button>
+        </div>
+        <CommandPalette open={search} onOpen={() => setSearch(true)} onClose={() => setSearch(false)} />
         <nav className="flex-1 space-y-5 overflow-y-auto px-3">
           {NAV.map((g, i) => {
             // a collapsed group still shows the page you are on

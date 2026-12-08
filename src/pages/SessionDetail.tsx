@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { TodoPanel } from '../components/TodoList';
 import { Archive, CalendarDays, Copy, FileDown, MapPin, MonitorPlay, Pencil, Tags, Trash2, User } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Loading, PageHeader, Select, Stat, Tabs, Textarea, useAsync, useConfirm } from '../components/ui';
 import { SessionStatusPicker } from '../components/badges';
@@ -79,6 +80,7 @@ export default function SessionDetail() {
               </div>
             </Card>
           </div>
+          <TodoPanel link={{ sessionId: id }} refDate={session.date} kind="seance" title="À faire pour cette séance" />
           <Card>
             <CardHeader title="Brochure des offres" subtitle="Produits et prix de cette séance"
               actions={<Button size="sm" variant="subtle" icon={<FileDown className="size-3.5" />} onClick={() => act(async () => { const b = await sessionCatalogPdf(id); return saveFile(`brochure-${slug(session.name)}.pdf`, b, PDF_FILTER); }, 'Brochure PDF enregistrée')}>Brochure des offres (PDF)</Button>} />

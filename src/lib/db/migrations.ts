@@ -544,6 +544,35 @@ CREATE TABLE todos (
   family_id TEXT REFERENCES families(id) ON DELETE SET NULL, done_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX idx_todos_open ON todos(done_at, due_date);`,
+  // 45 — À faire : récurrence, sous-tâches (JSON), liens commande / mariage / séance, listes toutes prêtes (étapes datées depuis une date de référence)
+  `ALTER TABLE todos ADD COLUMN repeat TEXT;
+ALTER TABLE todos ADD COLUMN prev_id TEXT;
+ALTER TABLE todos ADD COLUMN steps TEXT;
+ALTER TABLE todos ADD COLUMN order_id TEXT REFERENCES orders(id) ON DELETE SET NULL;
+ALTER TABLE todos ADD COLUMN wedding_id TEXT REFERENCES weddings(id) ON DELETE SET NULL;
+ALTER TABLE todos ADD COLUMN session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;
+CREATE INDEX idx_todos_family ON todos(family_id);
+CREATE TABLE todo_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'libre', items TEXT NOT NULL DEFAULT '[]', sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+INSERT INTO todo_templates (id, name, kind, sort, created_at, items) VALUES
+('tt_mariage', 'Préparer un mariage', 'mariage', 1, '2026-12-08T00:00:00.000Z', '[
+{"title":"Rendez-vous de préparation avec les mariés","offset":-90,"label_id":"tl_clients","priority":2},
+{"title":"Repérage des lieux","offset":-60,"label_id":"tl_clients","priority":1},
+{"title":"Recevoir la fiche jour J","offset":-45,"label_id":"tl_clients","priority":2},
+{"title":"Valider le déroulé et les photos de groupe","offset":-30,"label_id":"tl_clients","priority":2},
+{"title":"Vérifier l’acompte et l’échéancier","offset":-14,"label_id":"tl_admin","priority":2},
+{"title":"Préparer le matériel","offset":-2,"label_id":"tl_postprod","priority":3,"steps":["Batteries chargées","Cartes mémoire vidées et formatées","Objectifs nettoyés","Flashs et piles","Trépied, réflecteur"]},
+{"title":"Confirmer horaires et adresses","offset":-1,"label_id":"tl_clients","priority":3},
+{"title":"Sauvegarder les cartes (2 copies)","offset":1,"label_id":"tl_postprod","priority":3},
+{"title":"Envoyer le teaser","offset":7,"label_id":"tl_com","priority":2},
+{"title":"Livrer la galerie","offset":45,"label_id":"tl_postprod","priority":3},
+{"title":"Demander un avis","offset":60,"label_id":"tl_com","priority":1}]'),
+('tt_seance', 'Préparer une séance', 'seance', 2, '2026-12-08T00:00:00.000Z', '[
+{"title":"Annoncer la séance","offset":-21,"label_id":"tl_com","priority":2},
+{"title":"Vérifier les inscriptions et les créneaux","offset":-7,"label_id":"tl_clients","priority":2},
+{"title":"Préparer le décor et le matériel","offset":-2,"label_id":"tl_postprod","priority":2,"steps":["Décor monté et testé","Batteries chargées","Cartes mémoire vidées","Accessoires"]},
+{"title":"Envoyer les rappels de rendez-vous","offset":-1,"label_id":"tl_clients","priority":3},
+{"title":"Sauvegarder et trier les photos","offset":1,"label_id":"tl_postprod","priority":3},
+{"title":"Préparer les aperçus pour la vente","offset":3,"label_id":"tl_postprod","priority":2}]');`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

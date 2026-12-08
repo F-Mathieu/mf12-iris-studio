@@ -2197,3 +2197,68 @@ describe('liste « À faire »', () => {
     expect((await T.listTodos('open')).some((t) => t.id === urgent)).toBe(false);
   });
 });
+
+describe('À faire : récurrence, sous-tâches, liens, listes toutes prêtes', () => {
+  it('tâche répétée : la suivante est créée à la date suivante, supprimée si on décoche', async () => {
+    const T = await import('../services/todos');
+    expect(T.nextRepeatDate('2026-01-31', 'monthly')).toBe('2026-02-28');
+    expect(T.nextRepeatDate('2026-12-08', 'weekly')).toBe('2026-12-15');
+    expect(T.nextRepeatDate('2026-11-30', 'quarterly')).toBe('2027-02-28');
+    expect(T.nextRepeatDate('2028-02-29', 'yearly')).toBe('2029-02-28');
+    const id = await T.saveTodo({ title: 'Déclaration URSSAF', due_date: '2026-12-31', repeat: 'monthly', steps: [{ title: 'Relevé', done: true }, { title: 'Déclarer', done: false }] });
+    const next = await T.setTodoDone(id, true);
+    const n = (await T.getTodo(next!))!;
+    expect(n).toMatchObject({ title: 'Déclaration URSSAF', due_date: '2027-01-31', repeat: 'monthly', prev_id: id, done_at: null });
+    expect(T.parseSteps(n.steps).map((x) => x.done)).toEqual([false, false]);
+    expect(await T.setTodoDone(id, true)).toBeNull(); // no second copy
+    await T.setTodoDone(id, false);
+    expect(await T.getTodo(next!)).toBeNull();
+  });
+  it('sous-tâches cochées une à une', async () => {
+    const T = await import('../services/todos');
+    const id = await T.saveTodo({ title: 'Matériel', steps: [{ title: 'Batteries', done: false }, { title: ' ', done: false }, { title: 'Cartes', done: false }] });
+    await T.setStepDone(id, 1, true);
+    expect(T.parseSteps((await T.getTodo(id))!.steps)).toEqual([{ title: 'Batteries', done: false }, { title: 'Cartes', done: true }]);
+    await T.saveTodo({ id, title: 'Matériel !' }); // steps kept when not given
+    expect(T.parseSteps((await T.getTodo(id))!.steps)).toHaveLength(2);
+  });
+  it('tâche d’une commande : le client est relié tout seul ; liste « mariage » datée depuis le jour J', async () => {
+    const T = await import('../services/todos');
+    const x = await setupSale();
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40', compositionKey: null, qty: 1, unitPriceCents: 1000, unitCostCents: 0 }] }, 'brouillon');
+    const id = await T.saveTodo({ title: 'Appeler pour le format', order_id: o.id });
+    expect((await T.getTodo(id))).toMatchObject({ family_id: x.reg.family_id, order_number: o.number });
+    expect((await T.listTodos('open', { familyId: x.reg.family_id })).map((t) => t.id)).toContain(id);
+    expect((await T.listTodos('open', { orderId: o.id })).map((t) => t.id)).toEqual([id]);
+    const tpls = await T.listTodoTemplates();
+    const mar = tpls.find((t) => t.kind === 'mariage')!;
+    expect(mar.items.length).toBeGreaterThanOrEqual(10);
+    const n = await T.applyTodoTemplate(mar.id, '2027-06-12', { sessionId: x.sid });
+    const created = await T.listTodos('open', { sessionId: x.sid });
+    expect(created).toHaveLength(n);
+    expect(created.find((t) => t.title === 'Préparer le matériel')).toMatchObject({ due_date: '2027-06-10', label: 'Postproduction', priority: 3 });
+    expect(T.parseSteps(created.find((t) => t.title === 'Préparer le matériel')!.steps).length).toBe(5);
+    expect(T.offsetLabel(-30)).toBe('J-30');
+    // own list
+    const own = await T.saveTodoTemplate({ name: 'Livraison album', kind: 'libre', items: [{ title: 'Commander l’album', offset: 0, label_id: 'tl_commandes' }, { title: ' ', offset: 3 }, { title: 'Livrer', offset: 15, label_id: 'inconnu' }] });
+    expect((await T.listTodoTemplates()).find((t) => t.id === own)!.items).toHaveLength(2);
+    expect(await T.applyTodoTemplate(own, null)).toBe(2);
+    expect((await T.listTodos('open')).find((t) => t.title === 'Livrer')).toMatchObject({ due_date: null, label_id: null });
+    await T.deleteTodoTemplate(own);
+  });
+});
+
+describe('recherche globale ⌘K', () => {
+  it('trouve clients, commandes, séances, tâches ; rien sous 2 caractères', async () => {
+    const { globalSearch } = await import('../services/search');
+    const { saveTodo } = await import('../services/todos');
+    const x = await setupSale();
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40', compositionKey: null, qty: 1, unitPriceCents: 1000, unitCostCents: 0 }] }, 'brouillon');
+    await saveTodo({ title: 'Zorglub à rappeler' });
+    expect(await globalSearch('z')).toEqual([]);
+    expect((await globalSearch('zorglub')).map((h) => [h.kind, h.link.slice(0, 10)])).toEqual([['tache', '/a-faire?t']]);
+    const hits = await globalSearch(o.number);
+    expect(hits.some((h) => h.kind === 'commande' && h.id === o.id && h.link === `/commandes/${o.id}`)).toBe(true);
+    expect((await globalSearch('Vente')).some((h) => h.kind === 'seance' && h.id === x.sid)).toBe(true);
+  });
+});
