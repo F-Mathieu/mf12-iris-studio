@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { TodoPanel } from '../components/TodoList';
 import { Ticket, Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
@@ -28,6 +28,9 @@ export default function Clients() {
   const tags = useAsync(() => listTags(), []);
   const [params] = useSearchParams();
   const [open, setOpen] = useState<string | null>(params.get('f'));
+  // ?f=<id> also when already on this page (⌘K search, link of a task)
+  const fParam = params.get('f');
+  useEffect(() => { if (fParam) setOpen(fParam); }, [fParam]);
   const [create, setCreate] = useState(false);
   const [dups, setDups] = useState(false);
   return (
