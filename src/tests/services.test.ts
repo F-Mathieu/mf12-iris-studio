@@ -2156,10 +2156,23 @@ describe('liste « À faire »', () => {
     const fam = await saveFamily(null, { name: 'Famille Todo' } as never);
     const late = await T.saveTodo({ title: 'Relancer le labo', due_date: '2026-12-01' });
     const later = await T.saveTodo({ title: 'Commander les boules', due_date: '2026-12-20', family_id: fam });
-    const urgent = await T.saveTodo({ title: 'Payer URSSAF', priority: 1 });
-    const free = await T.saveTodo({ title: 'Ranger le studio' });
+    const urgent = await T.saveTodo({ title: 'Payer URSSAF', priority: 3, label_id: 'tl_admin' });
+    const free = await T.saveTodo({ title: 'Ranger le studio', priority: 9 });
+    const mid = await T.saveTodo({ title: 'Retoucher Dupont', priority: 2, label_id: 'tl_postprod' });
     const open = await T.listTodos('open');
-    expect(open.filter((t) => [late, later, urgent, free].includes(t.id)).map((t) => t.id)).toEqual([urgent, late, later, free]);
+    expect(open.filter((t) => [late, later, urgent, free, mid].includes(t.id)).map((t) => t.id)).toEqual([urgent, free, mid, late, later]); // priority clamped to 3
+    expect(open.find((t) => t.id === urgent)).toMatchObject({ label: 'Administration', label_color: '#3b82f6' });
+    // labels: default ones, create, rename, delete keeps the tasks
+    const labels = await T.listTodoLabels();
+    expect(labels.map((l) => l.name)).toEqual(['Postproduction', 'Administration', 'Commandes', 'Clients', 'Communication']);
+    expect(labels.find((l) => l.id === 'tl_postprod')!.open).toBe(1);
+    await expect(T.saveTodoLabel({ name: ' ', color: '#000000' })).rejects.toThrow(/obligatoire/);
+    const perso = await T.saveTodoLabel({ name: 'Perso', color: '#ec4899' });
+    await T.saveTodoLabel({ id: perso, name: 'Personnel', color: '#14b8a6' });
+    expect((await T.listTodoLabels()).at(-1)).toMatchObject({ name: 'Personnel', color: '#14b8a6' });
+    await T.deleteTodoLabel('tl_postprod');
+    expect((await T.listTodos('open')).find((t) => t.id === mid)).toMatchObject({ label_id: null, label: null });
+    await T.deleteTodo(mid);
     expect(open.find((t) => t.id === later)!.family).toBe('Famille Todo');
     expect(T.todoBucket({ due_date: '2026-12-01' }, day)).toBe('retard');
     expect(T.todoBucket({ due_date: day }, day)).toBe('aujourdhui');

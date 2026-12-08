@@ -12,7 +12,7 @@ import { TAG_COLORS, TONE_HEX, levelLabel, sortLevels, type CustomAppt, type Fla
 import { DEFAULT_NOSHOW_MAIL, NOSHOW_PLACEHOLDERS } from '../lib/invoiceMail';
 import { act } from '../lib/act';
 
-function ColorInput({ value, onChange, title }: { value: string; onChange: (c: string) => void; title?: string }) {
+export function ColorInput({ value, onChange, title }: { value: string; onChange: (c: string) => void; title?: string }) {
   return <input type="color" title={title ?? 'Couleur'} value={value} onChange={(e) => onChange(e.target.value)}
     className="size-8 shrink-0 cursor-pointer rounded-lg border border-ink-600 bg-ink-800 p-0.5" />;
 }

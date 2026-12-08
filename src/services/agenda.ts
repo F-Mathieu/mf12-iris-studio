@@ -165,9 +165,10 @@ export async function reminders(today = nowIso().slice(0, 10)): Promise<Reminder
   for (const p of await (await import('./proofs')).pendingProofs())
     if (p.sent_at <= addDays(today, -3)) out.push({ key: `bat:${p.order_id}:${p.label}`, group: 'bat', title: `BAT sans réponse — ${p.family} (${p.label})`, date: p.sent_at, late: p.sent_at <= addDays(today, -7), link: `/commandes/${p.order_id}`, detail: `envoyé, commande ${p.number}` });
   // « À faire » list: tasks late, due today or tomorrow
-  for (const t of await sel<{ id: string; title: string; due_date: string; family: string | null }>(
-    'SELECT t.id, t.title, t.due_date, f.name family FROM todos t LEFT JOIN families f ON f.id=t.family_id WHERE t.done_at IS NULL AND t.due_date IS NOT NULL AND t.due_date <= ?', [addDays(today, 1)]))
-    out.push({ key: `todo:${t.id}`, group: 'tache', title: t.title, date: t.due_date, late: t.due_date < today, link: '/a-faire', detail: t.family });
+  for (const t of await sel<{ id: string; title: string; due_date: string; family: string | null; label: string | null }>(
+    `SELECT t.id, t.title, t.due_date, f.name family, l.name label FROM todos t LEFT JOIN families f ON f.id=t.family_id LEFT JOIN todo_labels l ON l.id=t.label_id
+     WHERE t.done_at IS NULL AND t.due_date IS NOT NULL AND t.due_date <= ? ORDER BY t.priority DESC`, [addDays(today, 1)]))
+    out.push({ key: `todo:${t.id}`, group: 'tache', title: t.title, date: t.due_date, late: t.due_date < today, link: '/a-faire', detail: [t.label, t.family].filter(Boolean).join(' · ') || null });
   return out.sort((a, b) => Number(b.late) - Number(a.late) || a.date.localeCompare(b.date));
 }
 
