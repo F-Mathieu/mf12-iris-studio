@@ -172,4 +172,15 @@ export async function reminders(today = nowIso().slice(0, 10)): Promise<Reminder
   return out.sort((a, b) => Number(b.late) - Number(a.late) || a.date.localeCompare(b.date));
 }
 
+/**
+ * Date of a wedding: what already takes the day (signed wedding, session, event « journée réservée ») and the other quotes
+ * not signed yet on that same day (options in competition).
+ */
+export async function dateConflicts(date: string, exceptWeddingId?: string) {
+  const booked = await bookedOn(date, exceptWeddingId);
+  const options = await sel<{ id: string; partner1: string; partner2: string | null }>(
+    "SELECT id, partner1, partner2 FROM weddings WHERE status='devis' AND date=? AND id<>?", [date, exceptWeddingId ?? '']);
+  return { booked, options: options.map((o) => ({ id: o.id, couple: [o.partner1, o.partner2].filter(Boolean).join(' & ') })) };
+}
+
 export const getEvent = (id: string) => one<CalendarEvent>('SELECT * FROM calendar_events WHERE id=?', [id]);

@@ -573,6 +573,19 @@ INSERT INTO todo_templates (id, name, kind, sort, created_at, items) VALUES
 {"title":"Envoyer les rappels de rendez-vous","offset":-1,"label_id":"tl_clients","priority":3},
 {"title":"Sauvegarder et trier les photos","offset":1,"label_id":"tl_postprod","priority":3},
 {"title":"Préparer les aperçus pour la vente","offset":3,"label_id":"tl_postprod","priority":2}]');`,
+  // 46 — enchaînements automatiques : un événement (mariage signé, commande validée / soldée, séance terminée) crée des tâches ou applique une liste toute prête
+  `CREATE TABLE automations (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger TEXT NOT NULL, action TEXT NOT NULL DEFAULT 'task',
+  template_id TEXT REFERENCES todo_templates(id) ON DELETE SET NULL, task_title TEXT, offset_days INTEGER NOT NULL DEFAULT 0, ref TEXT NOT NULL DEFAULT 'event',
+  label_id TEXT REFERENCES todo_labels(id) ON DELETE SET NULL, priority INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE automation_runs (automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, entity_id TEXT NOT NULL, run_at TEXT NOT NULL, PRIMARY KEY (automation_id, entity_id));
+INSERT INTO automations (id, name, trigger, action, template_id, task_title, offset_days, ref, label_id, priority, active, sort, created_at) VALUES
+('au_mariage_liste', 'Mariage signé : préparer le mariage', 'wedding_signed', 'template', 'tt_mariage', NULL, 0, 'date', NULL, 0, 1, 1, '2026-12-09T00:00:00.000Z'),
+('au_mariage_bienvenue', 'Mariage signé : mail de bienvenue', 'wedding_signed', 'task', NULL, 'Envoyer le mail de bienvenue à {client}', 0, 'event', 'tl_clients', 2, 1, 2, '2026-12-09T00:00:00.000Z'),
+('au_commande_prod', 'Commande validée : lancer la production', 'order_validated', 'task', NULL, 'Lancer la production — {client} ({commande})', 1, 'event', 'tl_postprod', 2, 1, 3, '2026-12-09T00:00:00.000Z'),
+('au_commande_avis', 'Commande soldée : demander un avis', 'order_paid', 'task', NULL, 'Demander un avis à {client}', 14, 'event', 'tl_com', 1, 1, 4, '2026-12-09T00:00:00.000Z'),
+('au_seance_tri', 'Séance terminée : trier les photos', 'session_done', 'task', NULL, 'Trier et retoucher les photos — {seance}', 1, 'event', 'tl_postprod', 3, 0, 5, '2026-12-09T00:00:00.000Z');`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

@@ -99,6 +99,10 @@ export async function updateWedding(id: string, patch: WeddingPatch) {
     ...('email' in patch || 'phone' in patch ? [{ sql: 'UPDATE families SET email=?, phone=?, updated_at=? WHERE id=?', params: ['email' in patch ? patch.email || null : w.email, 'phone' in patch ? patch.phone || null : w.phone, nowIso(), w.family_id] }] : []),
     auditStmt('wedding', id, 'update', patch),
   ]);
+  if (patch.status === 'signe' && w.status !== 'signe') {
+    await (await import('./automations')).runAutomations('wedding_signed', id);
+    await warnCompetingQuotes(id);
+  } else if (w.status === 'signe' && 'date' in patch && patch.date && patch.date !== w.date) await warnCompetingQuotes(id);
 }
 
 /** Lines of the quote / order (catalogue lines keep the price typed: no automatic re-pricing for weddings). */
@@ -148,6 +152,29 @@ export async function signWedding(id: string, signedAt: string) {
     updateStmt('weddings', id, { status: 'signe', signed_at: signedAt, updated_at: nowIso() }),
     auditStmt('wedding', id, 'sign', { signedAt }),
   ]);
+  await (await import('./automations')).runAutomations('wedding_signed', id);
+  return { warned: await warnCompetingQuotes(id) };
+}
+
+/**
+ * Signed wedding: the other quotes not signed on the same day get a task « Prévenir … : la date est prise »
+ * (once per quote). Returns the couples to warn.
+ */
+export async function warnCompetingQuotes(id: string): Promise<string[]> {
+  const w = await one<{ date: string | null; partner1: string; partner2: string | null }>('SELECT date, partner1, partner2 FROM weddings WHERE id=?', [id]);
+  if (!w?.date) return [];
+  const others = await sel<{ id: string; partner1: string; partner2: string | null }>("SELECT id, partner1, partner2 FROM weddings WHERE status='devis' AND date=? AND id<>?", [w.date, id]);
+  const { saveTodo } = await import('./todos');
+  const label = (await one('SELECT 1 x FROM todo_labels WHERE id=?', ['tl_clients'])) ? 'tl_clients' : null;
+  const out: string[] = [];
+  for (const o of others) {
+    const couple = coupleName(o);
+    const title = `Prévenir ${couple} : la date du ${w.date.split('-').reverse().join('/')} est prise`;
+    if (await one('SELECT 1 x FROM todos WHERE wedding_id=? AND title=?', [o.id, title])) continue;
+    await saveTodo({ title, notes: `Mariage ${coupleName(w)} signé pour cette date.`, due_date: todayIso(), priority: 3, label_id: label, wedding_id: o.id });
+    out.push(couple);
+  }
+  return out;
 }
 
 /** Answers of the information sheet (fiche de renseignements du jour J). */

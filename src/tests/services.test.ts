@@ -2262,3 +2262,50 @@ describe('recherche globale ⌘K', () => {
     expect((await globalSearch('Vente')).some((h) => h.kind === 'seance' && h.id === x.sid)).toBe(true);
   });
 });
+
+describe('enchaînements automatiques et dates de mariage', () => {
+  it('mariage signé : liste + mail de bienvenue une seule fois ; devis concurrents à prévenir ; alerte de date', async () => {
+    const W = await import('../services/weddings');
+    const T = await import('../services/todos');
+    const { dateConflicts } = await import('../services/agenda');
+    const date = '2027-09-18';
+    const a = await W.createWedding({ partner1: 'Léa', partner2: 'Hugo', services: 'photo', date });
+    const b = await W.createWedding({ partner1: 'Inès', partner2: 'Marc', services: 'photo', date });
+    expect((await dateConflicts(date, a)).options.map((o) => o.couple)).toEqual(['Inès & Marc']);
+    await W.saveWeddingLines(a, [{ key: uid(), variantId: null, productId: null, category: 'service', productName: 'Reportage', variantName: null, compositionKey: null, qty: 1, unitPriceCents: 150000, unitCostCents: 0 }], '');
+    const r = await W.signWedding(a, '2026-12-09');
+    expect(r.warned).toEqual(['Inès & Marc']);
+    const tasksA = await T.listTodos('open', { weddingId: a });
+    expect(tasksA.some((t) => t.title === 'Envoyer le mail de bienvenue à Léa & Hugo' && t.label === 'Clients')).toBe(true);
+    expect(tasksA.find((t) => t.title === 'Préparer le matériel')!.due_date).toBe('2027-09-16'); // list dated from the jour J
+    const nA = tasksA.length;
+    expect((await T.listTodos('open', { weddingId: b })).map((t) => t.title)).toEqual(['Prévenir Inès & Marc : la date du 18/09/2027 est prise']);
+    expect((await dateConflicts(date, b)).booked.map((x) => x.title)).toEqual([expect.stringContaining('Léa & Hugo')]);
+    // again (status set by hand): nothing duplicated
+    await W.updateWedding(a, { status: 'devis' });
+    await W.updateWedding(a, { status: 'signe' });
+    expect((await T.listTodos('open', { weddingId: a })).length).toBe(nA);
+    expect((await T.listTodos('open', { weddingId: b })).length).toBe(1);
+  });
+  it('commande validée / soldée ; règle désactivée ; règle créée par l’utilisatrice', async () => {
+    const A = await import('../services/automations');
+    const T = await import('../services/todos');
+    const x = await setupSale();
+    const line = { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40', compositionKey: null, qty: 1, unitPriceCents: 18900, unitCostCents: 0 };
+    const own = await A.saveAutomation({ name: 'Remercier', trigger: 'order_validated', action: 'task', task_title: 'Merci {client} pour {commande}', offset_days: 2, label_id: 'tl_com', priority: 1 });
+    await A.setAutomationActive('au_commande_prod', false);
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [line] }, 'validee');
+    let tasks = await T.listTodos('open', { orderId: o.id });
+    expect(tasks.map((t) => t.title)).toEqual([expect.stringMatching(/^Merci .+ pour /)]);
+    expect(tasks[0]).toMatchObject({ family_id: x.reg.family_id, label: 'Communication' });
+    await addPayment(o.id, { amount_cents: 10000, method: 'especes', paid_at: '2026-12-09' });
+    expect((await T.listTodos('open', { orderId: o.id })).length).toBe(1);
+    await addPayment(o.id, { amount_cents: 8900, method: 'especes', paid_at: '2026-12-09' });
+    tasks = await T.listTodos('open', { orderId: o.id });
+    expect(tasks.some((t) => t.title.startsWith('Demander un avis à '))).toBe(true);
+    await expect(A.saveAutomation({ name: 'x', trigger: 'order_paid', action: 'template' })).rejects.toThrow(/liste/);
+    expect((await A.listAutomations()).find((r) => r.id === own)!.runs).toBe(1);
+    await A.deleteAutomation(own);
+    await A.setAutomationActive('au_commande_prod', true);
+  });
+});

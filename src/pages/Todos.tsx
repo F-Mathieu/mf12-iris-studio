@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardList, ListTodo, Plus, SlidersHorizontal, Tag, Trash2 } from 'lucide-react';
+import { ClipboardList, ListTodo, Zap, Plus, SlidersHorizontal, Tag, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, Empty, IconButton, Input, Loading, Modal, PageHeader, Segmented, Tabs, cx, useAsync, useConfirm } from '../components/ui';
 import { ColorInput } from '../components/ClientFlagsSettings';
+import { AutomationsDialog } from '../components/Automations';
 import { ApplyTemplateDialog, FamilyPick, resolveFamily, resolveFamilyName, LabelSelect, PrioritySelect, TemplatesDialog, TodoDialog, TodoRow } from '../components/TodoList';
 import {
   clearDoneTodos, deleteTodoLabel, getTodo, listTodoLabels, listTodos, saveTodo, saveTodoLabel, todoBucket, todoCounts,
@@ -42,11 +43,13 @@ export default function Todos() {
   const rowProps = { today, onChanged: reload, onEdit: setEdit };
   const [details, setDetails] = useState<{ init: TodoInput; name: string | null } | null>(null);
   const [templates, setTemplates] = useState<'manage' | 'apply' | null>(null);
+  const [autos, setAutos] = useState(false);
   return (
     <>
       <PageHeader title="À faire" subtitle="Vos tâches : celles en retard, du jour et du lendemain apparaissent aussi sur le tableau de bord."
         actions={<>
           <Button variant="outline" icon={<ClipboardList className="size-4" />} onClick={() => setTemplates('apply')}>Appliquer une liste</Button>
+          <Button variant="ghost" icon={<Zap className="size-4" />} onClick={() => setAutos(true)}>Enchaînements</Button>
           <Button variant="ghost" onClick={() => setTemplates('manage')}>Listes toutes prêtes</Button>
         </>} />
       <QuickAdd labels={labels.data ?? []} defaultLabel={labelFilter && labelFilter !== 'none' ? labelFilter : null} onAdded={reload} onDetails={setDetails} />
@@ -84,6 +87,7 @@ export default function Todos() {
       {edit && <TodoDialog todo={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
       {details && <TodoDialog init={details.init} familyName={details.name} onClose={() => setDetails(null)} onSaved={() => { setDetails(null); reload(); }} />}
       {templates === 'manage' && <TemplatesDialog onClose={() => setTemplates(null)} />}
+      {autos && <AutomationsDialog onClose={() => setAutos(false)} />}
       {templates === 'apply' && <ApplyTemplateDialog onClose={() => setTemplates(null)} onDone={() => { setTemplates(null); reload(); }} />}
       {manage && <LabelsDialog onClose={() => { setManage(false); reload(); }} />}
     </>

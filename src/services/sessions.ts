@@ -68,6 +68,7 @@ export async function updateSession(id: string, input: Partial<SessionInput>) {
   const rest = Object.fromEntries(EDITABLE.filter((k) => k in input).map((k) => [k, (input as Record<string, unknown>)[k] ?? null])) as Record<string, string | number | null>;
   if ('name' in rest && !String(rest.name ?? '').trim()) throw new Error('Le nom de la séance est obligatoire.');
   await batch([updateStmt('sessions', id, { ...rest, updated_at: nowIso() }), auditStmt('session', id, 'update', rest)]);
+  if (rest.status === 'terminee') await (await import('./automations')).runAutomations('session_done', id);
 }
 
 /** « Bon à savoir » of this session's brochure; empty / null = back to the default text. */

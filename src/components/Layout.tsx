@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
+import { onAutomationTasks } from '../services/automations';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PhoneAutoSync } from './PhoneCalendar';
 import { DocThemeLoader } from './DocThemeCard';
@@ -49,6 +51,11 @@ export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   // tasks late or due today: number next to « À faire » (refreshed on each page change)
   const todos = useAsync(() => todoCounts(), [pathname]);
+  // Enchaînements automatiques: message + badge refresh when tasks were created
+  useEffect(() => {
+    onAutomationTasks((n) => { toast.success(n > 1 ? `${n} tâches créées automatiquement dans « À faire »` : '1 tâche créée automatiquement dans « À faire »'); void todos.reload(); });
+    return () => onAutomationTasks(null);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(NAV.filter((g) => g.collapsible).map((g) => [g.title!, readOpen(g.title!)])));
   const toggle = (k: string) => setOpen((o) => { const v = !o[k]; try { localStorage.setItem(`nav_open_${k}`, v ? '1' : '0'); } catch { /* ignore */ } return { ...o, [k]: v }; });
   return (

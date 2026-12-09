@@ -213,7 +213,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       <Modal open={!!state} onClose={() => close(false)} title={state?.title} size="sm"
         footer={<><Button variant="ghost" onClick={() => close(false)}>Annuler</Button>
           <Button variant={state?.danger ? 'danger' : 'gold'} disabled={!!state?.input?.required && !txt.trim()} onClick={() => close(txt || 'ok')}>{state?.confirm ?? 'Confirmer'}</Button></>}>
-        {state?.text && <div className="text-[13.5px] leading-relaxed text-mist-200">{state.text}</div>}
+        {state?.text && <div className="text-[13.5px] leading-relaxed whitespace-pre-line text-mist-200">{state.text}</div>}
         {state?.input && <Field label={state.input.label} className="mt-4"><Input autoFocus value={txt} placeholder={state.input.placeholder} onChange={(e) => setTxt(e.target.value)} /></Field>}
       </Modal>
     </ConfirmCtx.Provider>

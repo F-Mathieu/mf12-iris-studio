@@ -15,7 +15,7 @@ import { noLogoHint } from '../components/DocThemeCard';
 import { BROCHURE_LABEL, brochureKinds, listBrochures } from '../services/weddingBrochures';
 import { ALBUM_STEPS, createWedding, coupleName, deadlines, deleteWedding, getWedding, listWeddings, refreshSchedule, saveWeddingLines, setWeddingInfo, signWedding, updateWedding, weddingCart,
   WEDDING_SERVICES, WEDDING_STATUS, type AlbumStep, type WeddingInput, type WeddingRow, type WeddingServices, type WeddingStatus } from '../services/weddings';
-import { bookedOn } from '../services/agenda';
+import { dateConflicts } from '../services/agenda';
 import { emailWeddingInfo, emailWeddingQuote, previewWeddingQuote, weddingContract, weddingSheet } from '../services/weddingDocs';
 import { listProducts, listVariants } from '../services/catalog';
 import { listSuppliers } from '../services/suppliers';
@@ -54,7 +54,12 @@ function WeddingList() {
             { key: 'date', header: 'Date', sort: (r) => r.date ?? '9999', cell: (r) => <span className={cx('tabular', r.date && r.date < today && r.status === 'signe' && 'text-mist-400')}>{r.date ? fmtDate(r.date) : '—'}</span> },
             { key: 'c', header: 'Mariés', sort: (r) => coupleName(r), cell: (r) => <div><div className="font-medium">{coupleName(r)}</div>{r.location && <div className="text-[12px] text-mist-400">{r.location}</div>}</div> },
             { key: 's', header: 'Prestation', cell: (r) => WEDDING_SERVICES[r.services] },
-            { key: 'st', header: 'Statut', cell: (r) => <Badge tone={STATUS_TONE[r.status]}>{WEDDING_STATUS[r.status]}</Badge> },
+            { key: 'st', header: 'Statut', cell: (r) => {
+              const same = r.status === 'devis' && r.date ? (list.data ?? []).filter((o) => o.id !== r.id && o.date === r.date) : [];
+              return <div className="flex flex-wrap items-center gap-1"><Badge tone={STATUS_TONE[r.status]}>{WEDDING_STATUS[r.status]}</Badge>
+                {same.some((o) => o.status === 'signe') ? <Badge tone="red" title="Un mariage signé occupe déjà cette date">Date prise</Badge>
+                  : same.some((o) => o.status === 'devis') && <Badge tone="blue" title={`Autre devis le même jour : ${same.filter((o) => o.status === 'devis').map(coupleName).join(', ')}`}>Autre devis ce jour</Badge>}</div>;
+            } },
             { key: 't', header: 'Total', align: 'right', sort: (r) => r.total_cents ?? 0, cell: (r) => (r.total_cents != null ? eur(r.total_cents) : '') },
             { key: 'p', header: 'Encaissé', align: 'right', sort: (r) => r.paid_cents, cell: (r) => (r.paid_cents ? eur(r.paid_cents) : '') },
             { key: 'n', header: 'À suivre', cell: (r) => <NextStep w={r} /> },
@@ -83,7 +88,7 @@ function NextStep({ w }: { w: WeddingRow }) {
 
 function WeddingForm({ initial, weddingId, onClose, onSave }: { initial?: Partial<WeddingInput>; weddingId?: string; onClose: () => void; onSave: (d: WeddingInput) => Promise<void> }) {
   const [d, setD] = useState<WeddingInput>({ partner1: '', partner2: '', services: 'photo', ...initial });
-  const booked = useAsync(() => (d.date ? bookedOn(d.date, weddingId) : Promise.resolve([])), [d.date]);
+  const conflicts = useAsync(() => (d.date ? dateConflicts(d.date, weddingId) : Promise.resolve(null)), [d.date]);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof WeddingInput, v: string | null) => setD((x) => ({ ...x, [k]: v }));
   return (
@@ -98,7 +103,8 @@ function WeddingForm({ initial, weddingId, onClose, onSave }: { initial?: Partia
         <Field label="Prestation"><Select value={d.services} onChange={(e) => set('services', e.target.value as WeddingServices)}>{Object.entries(WEDDING_SERVICES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Lieu (réception)" className="col-span-2"><Input value={d.location ?? ''} onChange={(e) => set('location', e.target.value)} /></Field>
         <Field label="Notes" className="col-span-2"><Textarea rows={2} value={d.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></Field>
-        {!!booked.data?.length && <div className="col-span-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] text-amber-200">⚠ Date déjà réservée : {booked.data.map((x) => x.title).join(', ')}</div>}
+        {!!conflicts.data?.booked.length && <div className="col-span-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] text-amber-200">⚠ Date déjà réservée : {conflicts.data.booked.map((x) => x.title).join(', ')}</div>}
+        {!!conflicts.data?.options.length && <div className="col-span-2 rounded-lg bg-sky-500/10 px-3 py-2 text-[13px] text-sky-200">Autre devis en attente ce jour : {conflicts.data.options.map((x) => x.couple).join(', ')}. Le premier signé bloque la date.</div>}
       </div>
     </Modal>
   );
@@ -258,8 +264,14 @@ function QuoteTab({ w, reload }: { w: WeddingRow; reload: () => void }) {
               <div className="space-y-2 border-t border-ink-700 pt-3">
                 <Field label="Signé le"><Input type="date" value={signDate} onChange={(e) => setSignDate(e.target.value)} /></Field>
                 <Button className="w-full" variant="gold" icon={<FileSignature className="size-4" />} disabled={!items.length}
-                  onClick={async () => (await confirm({ title: 'Contrat signé ?', text: 'Les prix sont figés, le devis passe en « signé » et l’échéancier démarre à cette date. Enregistrez ensuite l’acompte reçu (Règlements). Joignez le contrat signé en pièce jointe.' }))
-                    && act(async () => { await ensureSaved(); await signWedding(w.id, signDate); data.reload(); reload(); }, 'Contrat signé')}>Marquer signé</Button>
+                  onClick={async () => {
+                    const c = w.date ? await dateConflicts(w.date, w.id) : null;
+                    const taken = c?.booked.length ? `\n\n⚠ Attention : le ${fmtDate(w.date)} est déjà réservé (${c.booked.map((x) => x.title).join(', ')}).` : '';
+                    const others = c?.options.length ? `\n\nAutre devis ce jour : ${c.options.map((x) => x.couple).join(', ')} — une tâche « Prévenir… » sera ajoutée dans « À faire ».` : '';
+                    if (!(await confirm({ title: 'Contrat signé ?', danger: !!taken, text: `Les prix sont figés, le devis passe en « signé » et l’échéancier démarre à cette date. Enregistrez ensuite l’acompte reçu (Règlements). Joignez le contrat signé en pièce jointe.${taken}${others}` }))) return;
+                    const r = await act(async () => { await ensureSaved(); const res = await signWedding(w.id, signDate); data.reload(); reload(); return res; }, 'Contrat signé — date bloquée dans l’agenda');
+                    if (r?.warned.length) toast.info(`Date prise : prévenir ${r.warned.join(', ')} (tâche ajoutée dans « À faire »)`);
+                  }}>Marquer signé</Button>
               </div>
             )}
             {signed && <div className="text-[12.5px] text-mist-400">Signé le {fmtDate(w.signed_at)}. Joignez le contrat signé dans « Pièces jointes ».</div>}

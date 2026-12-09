@@ -169,6 +169,7 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
   if (head.status === 'validee' && cart.manual.some((m) => m.promoCodeId))
     stmts.push(...(await (await import('./promoCodes')).validationStmts({ ...cart, orderId: id }, t.subtotal_cents)));
   await batch(stmts);
+  if (head.status === 'validee' && prev?.status !== 'validee') await (await import('./automations')).runAutomations('order_validated', id);
   return { id, number };
 }
 
@@ -308,6 +309,7 @@ export async function addPayment(orderId: string, p: { amount_cents: number; met
   const id = uid();
   await batch([insertStmt('payments', { id, order_id: orderId, ...p, note: p.note ?? null, gift_card_id: p.gift_card_id ?? null, created_at: nowIso() }),
     auditStmt('payment', orderId, 'payment_add', p)]);
+  if (o.status === 'validee' && o.paid + p.amount_cents >= o.total_cents && o.total_cents > 0) await (await import('./automations')).runAutomations('order_paid', orderId);
 }
 export async function deletePayment(id: string) {
   const p = await one<Payment>('SELECT * FROM payments WHERE id=?', [id]);
