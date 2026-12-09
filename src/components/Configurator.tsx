@@ -25,6 +25,7 @@ import { PhotoPicker } from './PhotoPicker';
 import { listPhotos, setRating } from '../services/photos';
 import { chosenPhotos, fmtPhoto, parseSlots, photosMissing, photosText, slotGroups, type PhotoSlot } from '../lib/photos';
 import { PromoCodeDialog } from './PromoCodeDialog';
+import { LoyaltyBanner, TierBadge, addWithLoyaltyRule, useLoyalty } from './Loyalty';
 
 type Mode = 'admin' | 'client';
 type LeftTab = 'photos' | 'creations' | 'numerique' | 'impression' | 'option';
@@ -97,6 +98,8 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
     return () => { apiRef.current = null; };
   }, [apiRef]);
 
+  const [loyRefresh, setLoyRefresh] = useState(0);
+  const loy = useLoyalty(familyId, loyRefresh);
   const d = data.data;
   const totals = useMemo(() => (cart && d ? totalsOf(cart, d.ctx.promotions) : null), [cart, d]);
   if (!d || !cart || !totals) return <Loading />;
@@ -349,6 +352,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
             <div>
               <div className="text-[11px] font-semibold tracking-[0.2em] text-mist-400">{mode === 'client' ? 'VOTRE SÉLECTION' : 'PANIER'}</div>
               <div className="font-display text-[24px] font-semibold">{family?.family.name}</div>
+              <TierBadge tier={loy.data?.tier} className="mt-1" />
             </div>
             {cart.number && <Badge tone={isValidated ? 'green' : 'amber'}>{cart.number}{isValidated ? ' · validée' : ' · brouillon'}</Badge>}
           </div>
@@ -419,6 +423,9 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
               </div>
             );
           })()}
+          {mode === 'admin' && !locked && loy.data?.tier && (cart.compositions.length > 0 || cart.items.length > 0) && (
+            <LoyaltyBanner l={loy.data} cart={cart} subtotal={totals.subtotal_cents} onChange={(manual) => update((c) => ({ ...c, manual }))} onGift={() => setLoyRefresh((n) => n + 1)} />
+          )}
           {!locked && !(mode === 'client' && isValidated) && (cart.compositions.length > 0 || cart.items.length > 0) && (
             <div className="mt-2 flex flex-wrap gap-2">
               <Button size="sm" variant="subtle" icon={<BadgePercent className="size-3.5" />}
@@ -499,7 +506,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
           if (pinFor === 'discount') setManualOpen(true); else setTimeout(() => save('validee'), 0);
           return true;
         }} />}
-      {codeOpen && <PromoCodeDialog cart={cart} subtotal={totals.subtotal_cents} onClose={() => setCodeOpen(false)} onAdd={(m) => { update((c) => ({ ...c, manual: [...c.manual, m] })); setCodeOpen(false); }} />}
+      {codeOpen && <PromoCodeDialog cart={cart} subtotal={totals.subtotal_cents} onClose={() => setCodeOpen(false)} onAdd={(m) => { update((c) => ({ ...c, manual: addWithLoyaltyRule(c.manual, m, totals.subtotal_cents) })); setCodeOpen(false); }} />}
       {manualOpen && <ManualDiscountDialog subtotal={totals.total_cents} onClose={() => setManualOpen(false)} onAdd={(m) => { update((c) => ({ ...c, manual: [...c.manual, m] })); setManualOpen(false); }} />}
     </div>
   );

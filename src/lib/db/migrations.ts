@@ -595,6 +595,14 @@ CREATE TABLE client_events (
   session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL, auto INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
 );
 CREATE INDEX idx_client_events_family ON client_events(family_id, at);`,
+  /* 48 — programme de fidélité : paliers atteints par client (date, cadeau à valider / à offrir / offert / ignoré / sauté)
+        + libellé de tâche « Fidélité ». Réglages des paliers dans settings.loyalty (JSON). */ `
+CREATE TABLE loyalty_tiers (
+  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE, tier TEXT NOT NULL CHECK (tier IN ('bronze','argent','or')),
+  reached_at TEXT NOT NULL, gift_state TEXT NOT NULL CHECK (gift_state IN ('a_valider','a_offrir','offert','ignore','saute')),
+  gift_at TEXT, gift_order_id TEXT REFERENCES orders(id) ON DELETE SET NULL, PRIMARY KEY (family_id, tier)
+);
+INSERT OR IGNORE INTO todo_labels (id, name, color, sort) VALUES ('tl_fidelite', 'Fidélité', '#e5b54a', 6);`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

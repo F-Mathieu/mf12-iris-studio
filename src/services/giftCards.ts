@@ -87,6 +87,7 @@ export async function saveGiftCard(g: GiftInput): Promise<string> {
   if (!g.id) {
     const id = uid();
     await batch([insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at), ...row, created_at: now }), auditStmt('gift_card', id, 'vente', { amount: g.amount_cents, price })]);
+    await (await import('./loyalty')).checkLoyalty(row.buyer_family_id);
     return id;
   }
   const cur = await getGiftCard(g.id);

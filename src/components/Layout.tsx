@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { onAutomationTasks } from '../services/automations';
+import { onLoyaltyUp } from '../services/loyalty';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PhoneAutoSync } from './PhoneCalendar';
 import { DocThemeLoader } from './DocThemeCard';
-import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo, Search } from 'lucide-react';
+import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo, Search, Sparkles } from 'lucide-react';
 import { Button, Field, Modal, Select, useAsync, cx } from './ui';
 import { listSessions } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
@@ -27,6 +28,7 @@ const NAV: { title?: string; collapsible?: boolean; items: NavItem[] }[] = [
     { to: '/commandes', label: 'Commandes', icon: ShoppingBag },
     { to: '/bons-cadeaux', label: 'Bons cadeaux', icon: Gift },
     { to: '/codes-promo', label: 'Codes promo', icon: Ticket },
+    { to: '/fidelite', label: 'Fidélité', icon: Sparkles },
     { to: '/postproduction', label: 'Postproduction', icon: Wand2 },
   ] },
   { title: 'COMMERCE', items: [
@@ -54,7 +56,9 @@ export function Layout({ children }: { children: ReactNode }) {
   // Enchaînements automatiques: message + badge refresh when tasks were created
   useEffect(() => {
     onAutomationTasks((n) => { toast.success(n > 1 ? `${n} tâches créées automatiquement dans « À faire »` : '1 tâche créée automatiquement dans « À faire »'); void todos.reload(); });
-    return () => onAutomationTasks(null);
+    // passage de palier de fidélité
+    onLoyaltyUp((m) => { toast.success(m, { description: 'Tâche « Fidélité » ajoutée dans « À faire »', duration: 8000 }); void todos.reload(); });
+    return () => { onAutomationTasks(null); onLoyaltyUp(null); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(NAV.filter((g) => g.collapsible).map((g) => [g.title!, readOpen(g.title!)])));
   const toggle = (k: string) => setOpen((o) => { const v = !o[k]; try { localStorage.setItem(`nav_open_${k}`, v ? '1' : '0'); } catch { /* ignore */ } return { ...o, [k]: v }; });

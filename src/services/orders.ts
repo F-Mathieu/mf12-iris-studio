@@ -170,6 +170,7 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
     stmts.push(...(await (await import('./promoCodes')).validationStmts({ ...cart, orderId: id }, t.subtotal_cents)));
   await batch(stmts);
   if (head.status === 'validee' && prev?.status !== 'validee') await (await import('./automations')).runAutomations('order_validated', id);
+  if (head.status === 'validee') await (await import('./loyalty')).checkLoyalty(cart.familyId); // passage de palier
   return { id, number };
 }
 

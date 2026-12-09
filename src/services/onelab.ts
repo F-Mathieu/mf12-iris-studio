@@ -104,4 +104,6 @@ export async function applyDataUpgrades() {
   const u = await import('./universes');
   await u.applyIrisUniverse();
   await u.applyIrisProducts();
+  // programme de fidélité : au lancement, liste des clients déjà classés (cadeau à valider)
+  await (await import('./loyalty')).initLoyalty();
 }

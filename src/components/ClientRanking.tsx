@@ -5,6 +5,8 @@ import { Button, Card, DataTable, Field, IconButton, Input, Modal, MoneyInput, S
 import { RANKING_SORT, clientRanking, type RankingRow, type RankingSort } from '../services/clientRanking';
 import { offerClientCode, valueLabel, type PromoCode } from '../services/promoCodes';
 import { saveTodo } from '../services/todos';
+import { loyaltySettings, tierOf } from '../services/loyalty';
+import { TierBadge } from './Loyalty';
 import { toCsv } from '../lib/csv';
 import { saveFile, CSV_FILTER } from '../lib/files';
 import { eur, pctToBp } from '../lib/money';
@@ -30,6 +32,7 @@ export function ClientRankingTab() {
   const [sort, setSort] = useState<RankingSort>('score');
   const list = useAsync(() => clientRanking({ ...periodOf(period), sort }), [period, sort]);
   const [offer, setOffer] = useState<RankingRow | null>(null);
+  const loy = useAsync(() => loyaltySettings(), []);
   const rows = list.data ?? [];
   const y = Number(todayIso().slice(0, 4));
   const relance = (r: RankingRow) => act(() => saveTodo({ title: `Relancer ${[r.first, r.family].filter(Boolean).join(' ')} (proposer une nouvelle séance)`, due_date: todayIso(), priority: 2, label_id: 'tl_clients', family_id: r.family_id }), 'Tâche « Relancer » ajoutée dans À faire');
@@ -61,6 +64,7 @@ export function ClientRankingTab() {
               <span className="inline-flex items-center gap-1.5 tabular">{r.rank <= 3 && <span className="inline-block size-2.5 rounded-full" style={{ background: MEDAL[r.rank - 1], boxShadow: `0 0 6px ${MEDAL[r.rank - 1]}` }} title={['1er', '2e', '3e'][r.rank - 1]} />}{r.rank}</span>
             ) },
             { key: 'c', header: 'Client', cell: (r) => <div><div className={cx('font-medium', r.rank <= 3 && 'text-gold-200')}>{r.family}</div>{r.first && <div className="text-[12px] text-mist-400">{r.first}</div>}</div> },
+            { key: 'f', header: 'Fidélité', cell: (r) => (loy.data?.enabled && period === 'all' ? <TierBadge tier={tierOf(r.score, loy.data.tiers)} /> : null) },
             { key: 's', header: 'Séances', align: 'right', cell: (r) => r.sessions },
             { key: 'sp', header: 'Dépensé', align: 'right', cell: (r) => <span className="tabular">{eur(r.spent_cents)}</span> },
             { key: 'a', header: 'Par séance', align: 'right', cell: (r) => <span className="tabular text-mist-300">{r.sessions ? eur(r.avg_cents) : '—'}</span> },

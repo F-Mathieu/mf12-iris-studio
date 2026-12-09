@@ -2164,7 +2164,7 @@ describe('liste « À faire »', () => {
     expect(open.find((t) => t.id === urgent)).toMatchObject({ label: 'Administration', label_color: '#3b82f6' });
     // labels: default ones, create, rename, delete keeps the tasks
     const labels = await T.listTodoLabels();
-    expect(labels.map((l) => l.name)).toEqual(['Postproduction', 'Administration', 'Commandes', 'Clients', 'Communication']);
+    expect(labels.map((l) => l.name)).toEqual(['Postproduction', 'Administration', 'Commandes', 'Clients', 'Communication', 'Fidélité']);
     expect(labels.find((l) => l.id === 'tl_postprod')!.open).toBe(1);
     await expect(T.saveTodoLabel({ name: ' ', color: '#000000' })).rejects.toThrow(/obligatoire/);
     const perso = await T.saveTodoLabel({ name: 'Perso', color: '#ec4899' });
@@ -2366,10 +2366,91 @@ describe('valeur du client, classement, historique', () => {
     expect(h.some((i) => i.title.startsWith('Code offert : FIDELE-'))).toBe(true);
     expect(h.find((i) => i.eventId === note)!.at).toBe('2026-12-05T10:30:00');
     expect(h.every((a, i) => i === 0 || h[i - 1].at >= a.at)).toBe(true); // plus récent d’abord
-    expect(await H.countClientEvents(other)).toBe(0);
+    expect((await H.clientHistory(other)).filter((i) => i.eventId).map((i) => i.title)).toEqual(['Passage au palier Argent ✨']); // mariage 2 000 € → Argent
     await H.deleteClientEvent(note);
     // anonymisation : historique effacé
     await F.anonymizeFamily(fid);
     expect(await H.countClientEvents(fid)).toBe(0);
+  });
+});
+
+describe('programme de fidélité', () => {
+  it('paliers par score, lancement à valider, passage de palier (tâche, historique, cadeau), carte PDF, réglages', async () => {
+    const L = await import('../services/loyalty');
+    const T = await import('../services/todos');
+    const H = await import('../services/history');
+    const F = await import('../services/families');
+    const { setSetting } = await import('../services/base');
+    const x = await setupSale();
+    const fid = x.reg.family_id;
+    const line = (cents: number) => ({ key: uid(), variantId: null, productId: null, category: 'service', productName: 'Séance', variantName: null, compositionKey: null, qty: 1, unitPriceCents: cents, unitCostCents: 0 });
+    const s = await L.loyaltySettings();
+    expect(s.tiers.map((t) => [t.name, t.min, t.discount_bp, t.hd_files, t.priority])).toEqual([['Bronze', 500, 500, 0, false], ['Argent', 1500, 1000, 1, true], ['Or', 3000, 1500, 2, true]]);
+    expect(L.tierOf(499, s.tiers)).toBeNull();
+    expect(L.tierOf(1800, s.tiers)!.key).toBe('argent');
+    // launch: a client already at Bronze before the programme → « à valider »
+    await setSetting('loyalty_init', '');
+    const old = await F.saveFamily(null, { name: 'Ancien' });
+    const so = await createSession({ name: 'Ancienne', template_id: x.tpl.id });
+    await saveCart({ ...emptyCart(so, old, null), items: [line(60000)] }, 'validee'); // 600 → Bronze
+    expect(await L.initLoyalty()).toBe(1);
+    expect(await L.initLoyalty()).toBe(0); // once
+    expect((await L.giftRows()).map((r) => [r.family, r.tier, r.gift_state])).toEqual([['Ancien', 'bronze', 'a_valider']]);
+    await L.setGiftState(old, 'bronze', 'ignore');
+    // a new client goes up: 1 séance 300 € (300) → nothing ; 2nd séance 300 € (600 × 2 = 1 200) → Bronze ; 3rd (900 × 3 = 2 700) → Argent
+    let ups: string[] = [];
+    L.onLoyaltyUp((m) => ups.push(m));
+    await saveCart({ ...emptyCart(x.sid, fid, x.reg.id), items: [line(30000)] }, 'validee');
+    expect(ups).toEqual([]);
+    const s2 = await createSession({ name: 'Noël', template_id: x.tpl.id });
+    await saveCart({ ...emptyCart(s2, fid, null), items: [line(30000)] }, 'validee');
+    expect(ups).toEqual([expect.stringMatching(/passe Bronze ✨$/)]);
+    const s3 = await createSession({ name: 'Printemps', template_id: x.tpl.id });
+    const o3 = await saveCart({ ...emptyCart(s3, fid, null), items: [line(30000)] }, 'validee');
+    expect(ups[1]).toMatch(/passe Argent ✨$/);
+    L.onLoyaltyUp(null);
+    let l = await L.loyaltyOf(fid);
+    expect(l).toMatchObject({ score: 2700, sessions: 3, toNext: 300 });
+    expect(l.tier!.key).toBe('argent');
+    expect(l.gifts.map((g) => [g.tier.key, g.state])).toEqual([['bronze', 'a_offrir'], ['argent', 'a_offrir']]);
+    const tasks = await T.listTodos('open', { familyId: fid });
+    expect(tasks.filter((t) => t.label === 'Fidélité').map((t) => t.title)).toEqual(expect.arrayContaining([expect.stringMatching(/passe Argent ✨ — à offrir : Tirage 30×30$/)]));
+    await L.setGiftState(fid, 'argent', 'offert', o3.id);
+    await L.setGiftState(fid, 'bronze', 'ignore');
+    l = await L.loyaltyOf(fid);
+    expect(l.gifts).toEqual([]);
+    const h = (await H.clientHistory(fid)).map((i) => i.title);
+    expect(h).toEqual(expect.arrayContaining(['Passage au palier Argent ✨', 'Cadeau fidélité remis : Tirage 30×30 offert']));
+    // no repeat when an order is corrected
+    await saveCart({ ...(await loadCart(o3.id)), notes: 'x' }, 'validee');
+    expect((await sel('SELECT * FROM loyalty_tiers WHERE family_id=?', [fid])).length).toBe(2);
+    expect(L.perksText(l.tier!, s)).toBe('−10 % sur les commandes · 1 fichier HD offert par commande · réservation en priorité (7 jours avant)');
+    expect((await L.priorityClients()).map((m) => m.family_id)).toEqual([fid]);
+    const card = await L.loyaltyCardPdf(fid);
+    expect(card.name).toMatch(/^carte-fidelite-/);
+    expect(await pdfText(card.pdf)).toMatch(/ARGENT[\s\S]*Carte de fidélité[\s\S]*10 % sur les commandes[\s\S]*Encore 300 points pour devenir Or/);
+    await expect(L.loyaltyCardPdf(old === fid ? '' : (await F.saveFamily(null, { name: 'Nouveau' })))).rejects.toThrow(/palier/);
+    // settings
+    await expect(L.saveLoyaltySettings({ ...s, tiers: s.tiers.map((t, i) => (i === 1 ? { ...t, min: 400 } : t)) })).rejects.toThrow(/augmenter/);
+    await L.saveLoyaltySettings({ ...s, tiers: s.tiers.map((t) => (t.key === 'or' ? { ...t, min: 2500 } : t)) });
+    expect((await L.loyaltyOf(fid)).tier!.key).toBe('or');
+    await L.saveLoyaltySettings({ ...s, enabled: false });
+    expect((await L.loyaltyOf(fid)).tier).toBeNull();
+  });
+});
+
+describe('fidélité ou code promo', () => {
+  it('pas de cumul : la remise la plus avantageuse est gardée', async () => {
+    const { addWithLoyaltyRule } = await import('../components/Loyalty');
+    const loyal = { label: 'Fidélité Argent (−10 %)', pct_bp: 1000, reason: 'fidelite' };
+    const code15 = { label: 'NOEL15', amount_cents: 1500, promoCodeId: 'c1' };
+    const code30 = { label: 'NOEL30', amount_cents: 3000, promoCodeId: 'c2' };
+    const manual = { label: 'Geste', amount_cents: 500 };
+    // base 20 000 → fidélité = 2 000
+    expect(addWithLoyaltyRule([manual, code15], loyal, 20000)).toEqual([manual, loyal]);
+    expect(addWithLoyaltyRule([manual, code30], loyal, 20000)).toEqual([manual, code30]);
+    expect(addWithLoyaltyRule([loyal], code30, 20000)).toEqual([code30]);
+    expect(addWithLoyaltyRule([loyal], code15, 20000)).toEqual([loyal]);
+    expect(addWithLoyaltyRule([manual], loyal, 20000)).toEqual([manual, loyal]);
   });
 });

@@ -7,12 +7,17 @@ import { CLIENT_EVENT_KIND, HISTORY_KIND, clientHistory, deleteClientEvent, save
 import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { act } from '../lib/act';
+import { TierBadge, useLoyalty } from './Loyalty';
+import { emailLoyaltyCard, loyaltyCardPdf } from '../services/loyalty';
+import { saveFile, PDF_FILTER } from '../lib/files';
 
 /** « Valeur du client » : ce que la famille a dépensé dans l'entreprise. */
 export function ClientValueCard({ familyId, refresh }: { familyId: string; refresh?: unknown }) {
   const v = useAsync(() => clientValue(familyId), [familyId, refresh]);
+  const loy = useLoyalty(familyId, refresh);
   const x = v.data;
   if (!x) return null;
+  const l = loy.data;
   const stat = (label: string, value: ReactNode, hint?: ReactNode, strong = false) => (
     <div className="min-w-0 rounded-xl border border-ink-700 bg-ink-900 px-3 py-2.5">
       <div className="text-[11px] font-semibold tracking-wider text-mist-400 uppercase">{label}</div>
@@ -27,6 +32,18 @@ export function ClientValueCard({ familyId, refresh }: { familyId: string; refre
       {stat('Commandes', x.orders_count, x.orders_count ? `Panier moyen ${eur(x.avg_cents)}` : '—')}
       {stat('Encaissé', eur(x.paid_cents), x.due_cents ? <span className="text-amber-300">Reste à payer {eur(x.due_cents)}</span> : 'Rien en attente')}
       {stat('Fidélité', `${x.sessions_count} séance${x.sessions_count > 1 ? 's' : ''}`, x.last_date ? `Dernière fois le ${fmtDate(x.last_date)}` : since)}
+      {l?.tier ? (
+        <div className="col-span-2 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-[12.5px] sm:col-span-4" style={{ borderColor: `${l.tier.color}55`, background: `${l.tier.color}10` }}>
+          <TierBadge tier={l.tier} />
+          <span className="text-mist-300">Score {l.score.toLocaleString('fr-FR')}{l.next ? ` · encore ${l.toNext.toLocaleString('fr-FR')} pts pour ${l.next.name}` : ' · palier maximum'}</span>
+          {l.gifts.map((g) => <span key={g.tier.key} className="text-gold-200">· Cadeau {g.state === 'a_valider' ? 'à valider' : 'à remettre'} : {g.tier.gift}</span>)}
+          <span className="flex-1" />
+          <button className="text-gold-300 hover:underline" onClick={() => act(async () => { const c = await loyaltyCardPdf(familyId); return saveFile(c.name, c.pdf, PDF_FILTER); }, 'Carte enregistrée')}>Carte PDF</button>
+          <button className="text-gold-300 hover:underline" onClick={() => act(() => emailLoyaltyCard(familyId))}>Envoyer la carte</button>
+        </div>
+      ) : l?.enabled && l.next ? (
+        <div className="col-span-2 text-[11.5px] text-mist-400 sm:col-span-4">Fidélité : encore {l.toNext.toLocaleString('fr-FR')} pts pour {l.next.name}.</div>
+      ) : null}
       {(x.gift_cards_count > 0 || x.gift_paid_cents > 0) && (
         <div className="col-span-2 text-[11.5px] text-mist-400 sm:col-span-4">
           {x.gift_cards_count > 0 && <>Bons cadeaux achetés : {eur(x.gift_cards_cents)} ({x.gift_cards_count}). </>}
