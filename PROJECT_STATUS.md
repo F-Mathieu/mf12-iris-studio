@@ -1,7 +1,7 @@
 # État du projet — MF/1.2 Iris Studio (v1.0.0, 08/11/2026)
 
 ## Terminé et testé
-- **Valeur du client / historique / classement** (non publié, migration 47) :
+- **Valeur du client / historique / classement** (v2.27.0, migration 47) :
   - `clientValue` (families.ts) : dépensé = commandes validées − réglé par bon cadeau + bons cadeaux achetés ; encaissé, reste à payer, panier moyen, séances, rang (même score que le classement). Colonne `spent_cents` dans `searchFamilies`.
   - `services/history.ts` : table `client_events` ; `composeMail` note chaque e-mail préparé (famille donnée / commande / mariage / adresse e-mail) ; `clientHistory` agrège séances, RDV, rappels, commandes, paiements, factures, BAT, relances (audit), mariages, bons cadeaux, agenda, iPhone, tâches ; doublons e-mail anciens masqués (±10 min). Anonymisation efface `client_events` ; fusion déplace historique, tâches, bons, agenda.
   - `services/clientRanking.ts` : score = dépensé (€) × séances distinctes (≥ 1) ; périodes ; tri. `offerClientCode` (promoCodes.ts) : code `recompense` réservé à la famille, sans commande source (non compté dans le parrainage), libellé « Cadeau fidélité ».
