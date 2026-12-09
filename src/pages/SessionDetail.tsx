@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { TodoPanel } from '../components/TodoList';
-import { Archive, CalendarDays, Copy, FileDown, MapPin, MonitorPlay, Pencil, Tags, Trash2, User } from 'lucide-react';
+import { Archive, CalendarDays, ClipboardList, Copy, FileDown, MapPin, MonitorPlay, Pencil, Tags, Trash2, User } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Loading, PageHeader, Select, Stat, Tabs, Textarea, useAsync, useConfirm } from '../components/ui';
 import { SessionStatusPicker } from '../components/badges';
 import { RegistrationsPanel } from '../components/Registrations';
@@ -52,6 +52,8 @@ export default function SessionDetail() {
           <span className="flex items-center gap-1.5"><Tags className="size-3.5" />{session.price_list_name ?? 'Aucune grille'}</span></div>}
         actions={<><Button variant="outline" icon={<FileDown className="size-4" />} title="Document interne : inscrits, présents, taux de commande, panier moyen, meilleures ventes, coûts et marge"
           onClick={() => act(async () => { const { sessionReportPdfOf } = await import('../services/sessionReport'); const b = await sessionReportPdfOf(id); return saveFile(`bilan-${slug(session.name)}.pdf`, b.pdf, PDF_FILTER); }, 'Bilan enregistré')}>Bilan PDF</Button>
+          <Button variant="outline" icon={<ClipboardList className="size-4" />} title="À imprimer la veille : créneaux, clients, participants, notes, reste dû et produits repérés"
+            onClick={() => act(async () => { const { sessionDayPdfOf } = await import('../services/sessionDay'); const b = await sessionDayPdfOf(id); return saveFile(`journee-${slug(session.name)}.pdf`, b.pdf, PDF_FILTER); }, 'Fiche de la journée enregistrée')}>Fiche de la journée</Button>
           <Button variant="gold" icon={<MonitorPlay className="size-4" />} onClick={() => setPresent(true)}>Présentation client</Button></>} />
       <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[
         { id: 'general', label: 'Vue générale' }, { id: 'inscrits', label: 'Inscrits', count: regs.data?.length }, { id: 'photos', label: 'Photos' }, { id: 'planning', label: 'Planning' },

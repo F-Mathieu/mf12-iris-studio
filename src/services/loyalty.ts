@@ -185,9 +185,9 @@ export async function emailPriority(familyId: string, sessionId: string) {
   if (!f || !ses) throw new Error('Client ou séance introuvable');
   const l = await loyaltyOf(familyId);
   const s = await loyaltySettings();
-  const body = [`Bonjour${f.first ? ` ${f.first}` : ''},`, '',
-    `Grâce à votre statut fidélité ${l.tier?.name ?? ''}, vous êtes prévenu(e) en avant-première : les réservations pour « ${ses.name} »${ses.date ? ` (${ses.date.split('-').reverse().join('/')})` : ''} vous sont ouvertes dès maintenant, ${s.priority_days} jours avant tout le monde.`,
-    '', 'Répondez simplement à ce message pour réserver votre créneau.', '', 'À très vite,', signatureOf(await sellerInfo())].join('\n');
+  const { renderTemplate } = await import('./mailTemplates');
+  const body = await renderTemplate('priority_mail', { bonjour: f.first ? `Bonjour ${f.first},` : 'Bonjour,', prenom: f.first ?? '', client: [f.first, f.name].filter(Boolean).join(' '),
+    palier: l.tier?.name ?? '', seance: ses.name, date: ses.date ? ses.date.split('-').reverse().join('/') : 'date à venir', jours: String(s.priority_days), signature: signatureOf(await sellerInfo()) });
   return composeMail({ to: (f.email ?? '').trim(), subject: `En avant-première : ${ses.name}`, body, files: [], log: { familyId, sessionId } });
 }
 
@@ -205,11 +205,12 @@ export async function loyaltyCardPdf(familyId: string): Promise<{ pdf: Uint8Arra
 
 export async function emailLoyaltyCard(familyId: string) {
   const [{ composeMail }, { sellerInfo }, { signatureOf }] = await Promise.all([import('./mail'), import('./invoices'), import('../lib/invoiceMail')]);
-  const f = (await one<{ first: string | null; email: string | null }>('SELECT contact_first_name first, email FROM families WHERE id=?', [familyId]))!;
+  const f = (await one<{ name: string; first: string | null; email: string | null }>('SELECT name, contact_first_name first, email FROM families WHERE id=?', [familyId]))!;
   const l = await loyaltyOf(familyId);
   const { pdf, name } = await loyaltyCardPdf(familyId);
-  const body = [`Bonjour${f.first ? ` ${f.first}` : ''},`, '', `Merci pour votre fidélité ! Vous avez désormais le statut ${l.tier!.name} ✨`,
-    'Vous trouverez ci-joint votre carte de fidélité avec vos avantages.', '', 'À très bientôt,', signatureOf(await sellerInfo())].join('\n');
+  const { renderTemplate } = await import('./mailTemplates');
+  const body = await renderTemplate('loyalty_card_mail', { bonjour: f.first ? `Bonjour ${f.first},` : 'Bonjour,', prenom: f.first ?? '', client: [f.first, f.name].filter(Boolean).join(' '),
+    palier: l.tier!.name, signature: signatureOf(await sellerInfo()) });
   return composeMail({ to: (f.email ?? '').trim(), subject: `Votre carte de fidélité ${l.tier!.name}`, body, files: [{ name, bytes: pdf }], log: { familyId } });
 }
 

@@ -1,15 +1,13 @@
-/** Paramètres → Clients : libellés (nom + couleur), seuils et couleurs « absent sans prévenir », période, couleurs des statuts, e-mail d’absence. */
+/** Paramètres → Clients : libellés (nom + couleur), seuils et couleurs « absent sans prévenir », période, couleurs des statuts (e-mail d’absence : Modèles d’e-mails). */
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Flag, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Select, Tabs, Textarea, useAsync, useConfirm, type Tone } from './ui';
+import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Select, Tabs, useAsync, useConfirm, type Tone } from './ui';
 import { AT, OT, PT, SOT, ST, TT } from './badges';
 import { uid } from '../lib/ids';
 import { APPT_STATUS, type ApptStatus } from '../services/registrations';
 import { STATUS_DEFAULT_LABELS, deleteTag, listTags, loadFlagSettings, saveFlagSettings, saveTag } from '../services/flags';
-import { getSetting, setSetting } from '../services/base';
 import { TAG_COLORS, TONE_HEX, levelLabel, sortLevels, type CustomAppt, type FlagSettings, type StatusGroup, type StatusOverride } from '../lib/flags';
-import { DEFAULT_NOSHOW_MAIL, NOSHOW_PLACEHOLDERS } from '../lib/invoiceMail';
 import { act } from '../lib/act';
 
 export function ColorInput({ value, onChange, title }: { value: string; onChange: (c: string) => void; title?: string }) {
@@ -22,16 +20,15 @@ export function ClientFlagsSettings() {
   const ref = useRef<HTMLDivElement>(null);
   const [sp] = useSearchParams();
   const tags = useAsync(() => listTags(), []);
-  const init = useAsync(async () => ({ s: await loadFlagSettings(), mail: await getSetting('noshow_mail_body') }), []);
+  const init = useAsync(async () => ({ s: await loadFlagSettings() }), []);
   const [s, setS] = useState<FlagSettings | null>(null);
-  const [mail, setMail] = useState<string | null>(null);
   const [newTag, setNewTag] = useState({ name: '', color: TAG_COLORS[0] });
-  useEffect(() => { if (init.data && !s) { setS(init.data.s); setMail(init.data.mail); } }, [init.data, s]);
+  useEffect(() => { if (init.data && !s) { setS(init.data.s); } }, [init.data, s]);
   const ready = !!s;
   useEffect(() => { if (ready && sp.get('tab') === 'clients') ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [sp, ready]);
   if (!s) return null;
-  const dirty = JSON.stringify(s) !== JSON.stringify(init.data?.s) || (mail ?? '') !== (init.data?.mail ?? '');
-  const save = () => act(async () => { await saveFlagSettings({ ...s, levels: sortLevels(s.levels) }); await setSetting('noshow_mail_body', mail ?? ''); await init.reload(); }, 'Réglages clients enregistrés').then(() => setS(null));
+  const dirty = JSON.stringify(s) !== JSON.stringify(init.data?.s);
+  const save = () => act(async () => { await saveFlagSettings({ ...s, levels: sortLevels(s.levels) }); await init.reload(); }, 'Réglages clients enregistrés').then(() => setS(null));
   const setLevel = (i: number, p: Partial<FlagSettings['levels'][number]>) => setS({ ...s, levels: s.levels.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   return (
     <div ref={ref} className="col-span-2 scroll-mt-4">
@@ -81,9 +78,7 @@ export function ClientFlagsSettings() {
                 {[6, 12, 18, 24, 36, 60].map((m) => <option key={m} value={m}>Sur les {m < 12 ? `${m} derniers mois` : m % 12 ? `${m} derniers mois` : `${m / 12} dernière${m > 12 ? 's' : ''} année${m > 12 ? 's' : ''}`}</option>)}
               </Select>
             </Field>
-            <Field label="E-mail « absent sans prévenir »" hint={`Bouton sur la ligne d’un inscrit au statut « Absent ». Objet : « Votre rendez-vous – séance – MF/1.2 ». Variables : ${NOSHOW_PLACEHOLDERS}`}>
-              <Textarea rows={9} value={mail || DEFAULT_NOSHOW_MAIL} onChange={(e) => setMail(e.target.value)} />
-            </Field>
+            <div className="text-[12.5px] text-mist-400">E-mail « absent sans prévenir » : dans <a className="text-gold-300 hover:underline" href="#/modeles-emails">Paramètres → Modèles d’e-mails</a>.</div>
           </div>
         </div>
       </Card>

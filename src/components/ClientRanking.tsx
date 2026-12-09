@@ -100,10 +100,12 @@ function OfferDialog({ row, onClose }: { row: RankingRow; onClose: () => void })
     if (!code) return;
     const { composeMail } = await import('../services/mail');
     const v = valueLabel(code);
-    const until = code.ends_at ? ` jusqu’au ${fmtDate(code.ends_at)}` : '';
-    await act(() => composeMail({ to: (row.email ?? '').trim(), subject: `Un petit cadeau pour vous`,
-      body: `Bonjour${row.first ? ` ${row.first}` : ''},\n\nPour vous remercier de votre fidélité, voici un code de réduction de ${v} valable sur votre prochaine séance${until} :\n\n${code.code}\n\nAu plaisir de vous retrouver très bientôt !`,
-      files: [], log: { familyId: row.family_id } }));
+    await act(async () => {
+      const [{ renderTemplate }, { sellerInfo }, { signatureOf }] = await Promise.all([import('../services/mailTemplates'), import('../services/invoices'), import('../lib/invoiceMail')]);
+      const body = await renderTemplate('client_code_mail', { bonjour: row.first ? `Bonjour ${row.first},` : 'Bonjour,', prenom: row.first ?? '', client: name, code: code.code, remise: v,
+        validite: code.ends_at ? fmtDate(code.ends_at) : '', signature: signatureOf(await sellerInfo()) });
+      return composeMail({ to: (row.email ?? '').trim(), subject: 'Un petit cadeau pour vous', body, files: [], log: { familyId: row.family_id } });
+    });
   };
   return (
     <Modal open onClose={onClose} title={`Offrir un code à ${name}`} subtitle="Code réservé à ce client, utilisable une fois ; il lui sera proposé automatiquement sur sa prochaine commande."

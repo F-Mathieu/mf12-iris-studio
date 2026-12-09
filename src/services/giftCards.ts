@@ -172,8 +172,8 @@ export async function emailGiftCard(id: string) {
   const fam = g.buyer_family_id ? await one<{ email: string | null; contact_first_name: string | null }>('SELECT email, contact_first_name FROM families WHERE id=?', [g.buyer_family_id]) : null;
   const first = fam?.contact_first_name ?? g.buyer_name?.split(' ')[0] ?? null;
   const seller = await sellerInfo();
-  const body = [`Bonjour${first ? ` ${first}` : ''},`, '',
-    `Merci pour votre achat ! Vous trouverez ci-joint le bon cadeau n° ${g.number}${g.beneficiary ? ` pour ${g.beneficiary}` : ''}, prêt à être imprimé ou transféré.`,
-    g.expires_at ? `Il est valable jusqu’au ${g.expires_at.split('-').reverse().join('/')}.` : '', '', 'Belle journée,', signatureOf(seller)].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+  const { renderTemplate } = await import('./mailTemplates');
+  const body = await renderTemplate('gift_card_mail', { bonjour: first ? `Bonjour ${first},` : 'Bonjour,', prenom: first ?? '', numero: g.number,
+    beneficiaire: g.beneficiary ? ` pour ${g.beneficiary}` : '', validite: g.expires_at ? g.expires_at.split('-').reverse().join('/') : '', signature: signatureOf(seller) });
   return composeMail({ to: (g.buyer_email ?? fam?.email ?? '').trim(), subject: `Votre bon cadeau ${g.number}`, body, files: [{ name, bytes: pdf }], log: { familyId: g.buyer_family_id } });
 }

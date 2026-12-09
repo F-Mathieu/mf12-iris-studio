@@ -5,7 +5,7 @@ import { onLoyaltyUp } from '../services/loyalty';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PhoneAutoSync } from './PhoneCalendar';
 import { DocThemeLoader } from './DocThemeCard';
-import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo, Search, Sparkles } from 'lucide-react';
+import { Ticket, ChevronDown, CalendarDays, CalendarHeart, BadgeEuro, BookOpen, CalendarClock, Camera, FileText, LayoutDashboard, MonitorPlay, Settings, ShoppingBag, Tags, Truck, TrendingUp, Users, Wand2, Landmark, Calculator, Gift, ListTodo, Search, Sparkles, Mail } from 'lucide-react';
 import { Button, Field, Modal, Select, useAsync, cx } from './ui';
 import { listSessions } from '../services/sessions';
 import { listRegistrations } from '../services/registrations';
@@ -41,6 +41,7 @@ const NAV: { title?: string; collapsible?: boolean; items: NavItem[] }[] = [
     { to: '/rentabilite', label: 'Rentabilité', icon: TrendingUp },
     { to: '/compta', label: 'Compta', icon: Landmark },
     { to: '/documents', label: 'Documents PDF', icon: FileText },
+    { to: '/modeles-emails', label: 'Modèles d’e-mails', icon: Mail },
     { to: '/parametres', label: 'Paramètres', icon: Settings },
   ] },
 ];

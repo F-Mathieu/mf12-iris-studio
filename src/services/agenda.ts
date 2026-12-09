@@ -108,7 +108,7 @@ export async function bookedOn(date: string, exceptWeddingId?: string): Promise<
   return (await agenda(date, date)).filter((x) => x.blocks && !(exceptWeddingId && x.key === `w:${exceptWeddingId}`));
 }
 
-export interface Reminder { key: string; group: 'tache' | 'livraison' | 'fiche' | 'echeance' | 'devis' | 'bat' | 'rappel'; title: string; date: string; late: boolean; link?: string | null; detail?: string | null }
+export interface Reminder { key: string; group: 'seance' | 'tache' | 'livraison' | 'fiche' | 'echeance' | 'devis' | 'bat' | 'rappel'; title: string; date: string; late: boolean; link?: string | null; detail?: string | null }
 
 /** Money still expected: overdue instalments, those due within 30 / 60 / 90 days, until the end of the year,
  * and the balance of validated orders without payment schedule. */
@@ -164,6 +164,9 @@ export async function reminders(today = nowIso().slice(0, 10)): Promise<Reminder
   // BAT sent 3 days ago or more, still without answer (late after 7 days)
   for (const p of await (await import('./proofs')).pendingProofs())
     if (p.sent_at <= addDays(today, -3)) out.push({ key: `bat:${p.order_id}:${p.label}`, group: 'bat', title: `BAT sans réponse — ${p.family} (${p.label})`, date: p.sent_at, late: p.sent_at <= addDays(today, -7), link: `/commandes/${p.order_id}`, detail: `envoyé, commande ${p.number}` });
+  // session tomorrow or today: print the day sheet
+  for (const x of await (await import('./sessionDay')).upcomingSessionDays(today))
+    out.push({ key: `sday:${x.session_id}:${x.d}`, group: 'seance', title: `Fiche de la journée à imprimer — ${x.name}`, date: x.d, late: false, link: `/seances/${x.session_id}`, detail: `${x.n} rendez-vous ${x.d === today ? 'aujourd’hui' : 'demain'}` });
   // « À faire » list: tasks late, due today or tomorrow
   for (const t of await sel<{ id: string; title: string; due_date: string; family: string | null; label: string | null }>(
     `SELECT t.id, t.title, t.due_date, f.name family, l.name label FROM todos t LEFT JOIN families f ON f.id=t.family_id LEFT JOIN todo_labels l ON l.id=t.label_id

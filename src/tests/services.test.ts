@@ -2454,3 +2454,85 @@ describe('fidélité ou code promo', () => {
     expect(addWithLoyaltyRule([manual], loyal, 20000)).toEqual([manual, loyal]);
   });
 });
+
+describe('modèles d’e-mails, fiche de la journée, reprise de commande', () => {
+  it('modèles : texte d’origine, personnalisation, aperçu rempli, lignes vides retirées', async () => {
+    const M = await import('../services/mailTemplates');
+    const all = await M.mailTemplates();
+    expect(all.length).toBe(M.MAIL_TEMPLATES.length);
+    expect(all.every((t) => t.text.trim().length > 0)).toBe(true);
+    const r = all.find((t) => t.key === 'review_mail')!;
+    expect(r.custom).toBe(false);
+    await M.saveMailTemplate('review_mail', 'Coucou {client}\nLien : {lien_avis}\nMerci');
+    expect((await M.mailTemplates()).find((t) => t.key === 'review_mail')!.custom).toBe(true);
+    expect(await M.renderTemplate('review_mail', { client: 'Julie', lien_avis: '' })).toBe('Coucou Julie\nMerci');
+    await M.saveMailTemplate('review_mail', r.def); // remis à l’origine
+    expect((await M.mailTemplates()).find((t) => t.key === 'review_mail')!.custom).toBe(false);
+    await expect(M.saveMailTemplate('inconnu', 'x')).rejects.toThrow();
+    const x = await setupSale();
+    await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', compositionKey: null, qty: 1, unitPriceCents: 18900, unitCostCents: 0 }] }, 'validee');
+    const v = await M.previewVars(x.reg.family_id);
+    expect(v.seance).toBe('Vente');
+    expect(M.fillPreview('{seance}', v)).toBe('Vente');
+  });
+
+  it('fiche de la journée : créneaux triés, participants, reste dû, produits repérés ; rappel la veille', async () => {
+    const D = await import('../services/sessionDay');
+    const F = await import('../services/families');
+    const x = await setupSale();
+    const other = await F.saveFamily(null, { name: 'Martin', notes: 'allergie chat' });
+    const regId = uid();
+    await run(`INSERT INTO session_registrations (id, session_id, family_id, appt_date, appt_time, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+      [regId, x.sid, other, '2026-12-10', '09:00', 'arrive en avance', '2026-12-01', '2026-12-01']);
+    await run(`UPDATE session_registrations SET appt_date='2026-12-10', appt_time='10:20' WHERE id=?`, [x.reg.id]);
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', compositionKey: null, qty: 1, unitPriceCents: 18900, unitCostCents: 0 }] }, 'validee');
+    await addPayment(o.id, { amount_cents: 5000, method: 'carte', paid_at: '2026-12-01' });
+    await saveCart({ ...emptyCart(x.sid, other, regId), items: [{ key: uid(), variantId: x.fusionHdV.id, productId: x.fusionHd.id, category: 'numerique', productName: 'Fusion HD', variantName: 'Fichier HD', compositionKey: null, qty: 2, unitPriceCents: 3000, unitCostCents: 0 }] }, 'brouillon');
+    const d = await D.sessionDay(x.sid);
+    expect(d.rows.map((r) => r.time)).toEqual(['09:00', '10:20']);
+    expect(d.rows[0]).toMatchObject({ family: 'Martin', reg_notes: 'arrive en avance', family_notes: 'allergie chat', due_cents: 0, spotted_cents: 6000 });
+    expect(d.rows[0].spotted).toEqual([{ name: 'Fusion HD — Fichier HD', qty: 2 }]);
+    expect(d.rows[1].participants).toEqual(['A', 'B', 'C', 'D']);
+    expect(d.rows[1].due_cents).toBe(13900);
+    expect(d.totals).toMatchObject({ families: 2, due_cents: 13900, spotted_cents: 6000 });
+    const { pdf } = await D.sessionDayPdfOf(x.sid);
+    const text = await pdfText(pdf);
+    expect(text).toContain('Fiche de la journée');
+    expect(text).toContain('allergie chat');
+    expect(text).not.toMatch(/marge|coût/i);
+    const { reminders } = await import('../services/agenda');
+    expect((await reminders('2026-12-09')).filter((r) => r.group === 'seance').map((r) => r.title)).toEqual(['Fiche de la journée à imprimer — Vente']);
+    expect((await reminders('2026-12-05')).some((r) => r.group === 'seance')).toBe(false);
+  });
+
+  it('reprise de commande : dernière commande d’une autre séance, prix de la grille actuelle, lignes non tarifées écartées', async () => {
+    const R = await import('../services/repeatOrder');
+    const x = await setupSale();
+    const fid = x.reg.family_id;
+    const ck = uid();
+    await saveCart({
+      ...emptyCart(x.sid, fid, x.reg.id),
+      compositions: [{ key: ck, styleId: x.fusion.id, styleName: 'Fusion', irisCount: 4, feeCents: 8000, participantIds: x.parts.map((p) => p.id), participantNames: 'A, B, C, D', instructions: 'fond noir' }],
+      items: [
+        { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', compositionKey: ck, qty: 2, unitPriceCents: 18900, unitCostCents: 0, photos: ['12'] },
+        { key: uid(), variantId: x.fusionHdV.id, productId: x.fusionHd.id, category: 'numerique', productName: 'Fusion HD', variantName: 'Fichier HD', compositionKey: ck, qty: 1, unitPriceCents: 3000, unitCostCents: 0 },
+      ],
+    }, 'validee');
+    const next = await createSession({ name: 'Noël 2027', template_id: x.tpl.id });
+    expect(await R.repeatCandidate(fid, x.sid)).toBeNull(); // même séance : rien
+    const c = (await R.repeatCandidate(fid, next))!;
+    expect(c).toMatchObject({ session_name: 'Vente', total_cents: 8000 + 2 * 18900 + 3000 });
+    // nouvelle grille : la Fusion 4 iris passe à 9 000, le fichier HD n’est plus proposé
+    const s = await getSession(next);
+    await setPrice(s!.price_list_id!, 'style', x.fusion.id, 4, 9000);
+    await run(`DELETE FROM price_list_items WHERE price_list_id=? AND ref_id=?`, [s!.price_list_id, x.fusionHdV.id]);
+    const res = await R.repeatInto(emptyCart(next, fid, null), c.order_id);
+    expect(res.dropped).toEqual(['Fusion HD — Fichier HD']);
+    expect(res.cart.compositions).toHaveLength(1);
+    expect(res.cart.compositions[0]).toMatchObject({ feeCents: 9000, instructions: 'fond noir', participantNames: 'A, B, C, D' });
+    expect(res.cart.items).toHaveLength(1);
+    expect(res.cart.items[0]).toMatchObject({ unitPriceCents: 18900, qty: 2, photos: null, compositionKey: res.cart.compositions[0].key });
+    const saved = await saveCart(res.cart, 'brouillon');
+    expect((await loadCart(saved.id)).items).toHaveLength(1);
+  });
+});

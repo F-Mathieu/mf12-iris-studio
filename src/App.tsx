@@ -17,6 +17,7 @@ const OrderDetail = lazy(() => import('./pages/OrderDetail'));
 const GiftCards = lazy(() => import('./pages/GiftCards'));
 const PromoCodes = lazy(() => import('./pages/PromoCodes'));
 const Loyalty = lazy(() => import('./pages/Loyalty'));
+const MailTemplates = lazy(() => import('./pages/MailTemplates'));
 const Todos = lazy(() => import('./pages/Todos'));
 const Production = lazy(() => import('./pages/Production'));
 const Catalog = lazy(() => import('./pages/Catalog'));
@@ -68,6 +69,7 @@ function Shell() {
             <Route path="/compta" element={<Compta />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/parametres" element={<Settings />} />
+            <Route path="/modeles-emails" element={<MailTemplates />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </Suspense>

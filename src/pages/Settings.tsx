@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ACTION_DELAYS } from '../services/actions';
-import { DEFAULT_INVOICE_MAIL, DEFAULT_OFFERS_MAIL, DEFAULT_QUOTE_MAIL, DEFAULT_RECAP_MAIL, MAIL_PLACEHOLDERS, OFFERS_PLACEHOLDERS, QUOTE_PLACEHOLDERS, RECAP_PLACEHOLDERS } from '../lib/invoiceMail';
 import { DatabaseBackup, Download, FolderOpen, HardDriveDownload, RotateCcw, ShieldCheck } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, Select, Textarea, Toggle, useAsync, useConfirm } from '../components/ui';
 import { setSetting } from '../services/base';
@@ -15,16 +14,14 @@ import { todayIso } from '../lib/ids';
 import { act } from '../lib/act';
 import { PreviewsUsageCard } from '../components/SessionPhotos';
 import { ClientFlagsSettings } from '../components/ClientFlagsSettings';
-import { DEFAULT_PROOF_MAIL, DEFAULT_PROOF_QUOTE_MAIL } from '../services/proofs';
 import { DEFAULT_PROOF_STYLE, PROOF_STYLES } from '../lib/proof';
-import { DEFAULT_INVITE_MAIL, INVITE_VARS } from '../services/invitations';
 import { PhoneSetup } from '../components/PhoneCalendar';
 import { DocThemeCard } from '../components/DocThemeCard';
 import { WeddingBrochures } from '../components/WeddingBrochures';
 import { DEFAULT_PAYMENT_INFO, DEFAULT_WEDDING_QUOTE_TERMS, WEDDING_TERMS_KEY } from '../services/invoices';
 import { Smartphone } from 'lucide-react';
-import { DEFAULT_DELIVERY_MAIL, DELIVERY_VARS, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, REMINDER_VARS, DEFAULT_BAT_FOLLOWUP, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REVIEW_MAIL, FOLLOWUP_VARS } from '../lib/followUpMail';
-import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL, WEDDING_VARS } from '../lib/weddingTexts';
+import { FOLLOWUP_VARS } from '../lib/followUpMail';
+import { DEFAULT_WEDDING_CGV, DEFAULT_WEDDING_CONTRACT, WEDDING_VARS } from '../lib/weddingTexts';
 import { useNavigate } from 'react-router-dom';
 
 const BUSINESS = [
@@ -91,9 +88,7 @@ export default function Settings() {
             </Field>
             <Field label={`Dernière facture émise avant le logiciel en ${new Date().getFullYear()} (n°)`} hint="Ex. 4 si vous avez déjà émis 4 factures : la suivante sera F…-0005"><Input type="number" min={0} value={v(`invoice_external_last_${new Date().getFullYear()}`)} onChange={(e) => setDraft({ ...draft, [`invoice_external_last_${new Date().getFullYear()}`]: e.target.value })} /></Field>
             <Field label="Mention libre (facultatif)" hint="Ex. délais de livraison, droit à l’image…"><Input value={v('invoice_terms')} onChange={(e) => setDraft({ ...draft, invoice_terms: e.target.value })} /></Field>
-            <Field label="Texte de l’e-mail d’envoi de facture" hint={`Objet : « Facture – séance – MF/1.2 ». Variables : ${MAIL_PLACEHOLDERS}`} className="col-span-2"><Textarea rows={9} value={v('invoice_mail_body') || DEFAULT_INVOICE_MAIL} onChange={(e) => setDraft({ ...draft, invoice_mail_body: e.target.value })} /></Field>
-            <Field label="Texte de l’e-mail « récap de la sélection + brochure »" hint={`Objet : « Votre sélection – séance – MF/1.2 ». Variables : ${RECAP_PLACEHOLDERS}`} className="col-span-2"><Textarea rows={9} value={v('recap_mail_body') || DEFAULT_RECAP_MAIL} onChange={(e) => setDraft({ ...draft, recap_mail_body: e.target.value })} /></Field>
-            <Field label="Texte de l’e-mail « offres de la séance » (brochure seule, depuis la liste des inscrits)" hint={`Objet : « Vos créations iris – séance – MF/1.2 ». Variables : ${OFFERS_PLACEHOLDERS}`} className="col-span-2"><Textarea rows={8} value={v('offers_mail_body') || DEFAULT_OFFERS_MAIL} onChange={(e) => setDraft({ ...draft, offers_mail_body: e.target.value })} /></Field>
+            <div className="col-span-2 rounded-lg bg-ink-800 px-3 py-2 text-[12.5px] text-mist-300">Les textes des e-mails sont réunis dans <a className="text-gold-300 hover:underline" href="#/modeles-emails">Paramètres → Modèles d’e-mails</a> (avec un aperçu pour un vrai client).</div>
             <Field label="Devis : durée de validité (jours)"><Input type="number" min={1} className="w-28" value={v('quote_validity_days') || '30'} onChange={(e) => setDraft({ ...draft, quote_validity_days: e.target.value })} /></Field>
             <Field label="Devis : délai de livraison (facultatif)" hint="Imprimé en bas du cadre « Description », ex. « Livraison sous 1 à 2 mois maximum. »"><Input value={v('quote_delivery_note')} onChange={(e) => setDraft({ ...draft, quote_delivery_note: e.target.value })} /></Field>
             <Field label="Moyens de paiement acceptés" hint="Devis et factures, « Informations paiement »."><Input value={v('payment_info') || DEFAULT_PAYMENT_INFO} onChange={(e) => setDraft({ ...draft, payment_info: e.target.value })} /></Field>
@@ -104,7 +99,7 @@ export default function Settings() {
               </Field>
             ))}
             <Field label="Autres devis (séances) : termes et conditions (facultatif)" hint="Une condition par ligne." className="col-span-2"><Textarea rows={3} value={v('quote_terms')} onChange={(e) => setDraft({ ...draft, quote_terms: e.target.value })} /></Field>
-            <Field label="Texte de l’e-mail d’envoi du devis" hint={`Objet : « Devis – séance – MF/1.2 ». Variables : ${QUOTE_PLACEHOLDERS}`} className="col-span-2"><Textarea rows={8} value={v('quote_mail_body') || DEFAULT_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, quote_mail_body: e.target.value })} /></Field>
+            <div className="col-span-2 rounded-lg bg-ink-800 px-3 py-2 text-[12.5px] text-mist-300">Les textes des e-mails sont réunis dans <a className="text-gold-300 hover:underline" href="#/modeles-emails">Paramètres → Modèles d’e-mails</a> (avec un aperçu pour un vrai client).</div>
             <Field label="Brochure des offres : texte d’introduction (facultatif)" hint="Affiché en page 2 de la brochure. Laissé vide : texte par défaut." className="col-span-2"><Textarea rows={3} value={v('brochure_intro')} onChange={(e) => setDraft({ ...draft, brochure_intro: e.target.value })} /></Field>
           </div>
         </Card>
@@ -166,17 +161,9 @@ export default function Settings() {
             <Field label="Demander un avis après la livraison (jours)"><Input type="number" min={0} value={v('review_delay_days') || '7'} onChange={(e) => setDraft({ ...draft, review_delay_days: e.target.value })} /></Field>
             <Field label="Validité du lien de téléchargement (jours)" hint="Prérempli sur chaque commande (WeTransfer, TransferNow… selon votre service). Vide = pas d’alerte."><Input type="number" min={0} value={v('delivery_link_days')} placeholder="ex. 7" onChange={(e) => setDraft({ ...draft, delivery_link_days: e.target.value })} /></Field>
             <Field label="Prévenir quand le lien expire dans (jours)"><Input type="number" min={0} value={v('delivery_link_warn') || '3'} onChange={(e) => setDraft({ ...draft, delivery_link_warn: e.target.value })} /></Field>
-            <Field label="E-mail du lien de téléchargement (Postproduction → Livraisons)" hint={`Variables : ${DELIVERY_VARS}`} className="col-span-2"><Textarea rows={8} value={v('delivery_mail') || DEFAULT_DELIVERY_MAIL} onChange={(e) => setDraft({ ...draft, delivery_mail: e.target.value })} /></Field>
-            <Field label="Relance d’un devis"><Textarea rows={10} value={v('quote_followup_mail') || DEFAULT_QUOTE_FOLLOWUP} onChange={(e) => setDraft({ ...draft, quote_followup_mail: e.target.value })} /></Field>
-            <Field label="Relance d’une échéance"><Textarea rows={10} value={v('payment_followup_mail') || DEFAULT_PAYMENT_FOLLOWUP} onChange={(e) => setDraft({ ...draft, payment_followup_mail: e.target.value })} /></Field>
-            <Field label="Demande d’avis (questionnaire + lien Google)"><Textarea rows={10} value={v('review_mail') || DEFAULT_REVIEW_MAIL} onChange={(e) => setDraft({ ...draft, review_mail: e.target.value })} /></Field>
+            <div className="col-span-2 rounded-lg bg-ink-800 px-3 py-2 text-[12.5px] text-mist-300">Les textes des e-mails sont réunis dans <a className="text-gold-300 hover:underline" href="#/modeles-emails">Paramètres → Modèles d’e-mails</a> (avec un aperçu pour un vrai client).</div>
             <Field label="Filigrane des BAT" hint="S’applique aux prochains BAT ajoutés. La basse définition reste la vraie protection."><Select value={v('proof_style') || DEFAULT_PROOF_STYLE} onChange={(e) => setDraft({ ...draft, proof_style: e.target.value })}>{Object.entries(PROOF_STYLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
-            <Field label="Envoi d’un BAT (bon à tirer)" hint="Variables : {bonjour} {numero} {seance} {liste} {rib} {signature}" className="col-span-2"><Textarea rows={9} value={v('proof_mail') || DEFAULT_PROOF_MAIL} onChange={(e) => setDraft({ ...draft, proof_mail: e.target.value })} /></Field>
-            <Field label="Invitation des anciens clients (Séance → Inscrits → Inviter d’anciens clients)" hint={`Variables : ${INVITE_VARS}`} className="col-span-3"><Textarea rows={7} value={v('invite_mail') || DEFAULT_INVITE_MAIL} onChange={(e) => setDraft({ ...draft, invite_mail: e.target.value })} /></Field>
-            <Field label="Rappel de rendez-vous — e-mail (Agenda → Rappels de demain)" hint={`Variables : ${REMINDER_VARS}`} className="col-span-2"><Textarea rows={7} value={v('appt_reminder_mail') || DEFAULT_REMINDER_MAIL} onChange={(e) => setDraft({ ...draft, appt_reminder_mail: e.target.value })} /></Field>
-            <Field label="Rappel de rendez-vous — SMS (copié pour Messages)" hint="Mêmes variables ; court de préférence."><Textarea rows={7} value={v('appt_reminder_sms') || DEFAULT_REMINDER_SMS} onChange={(e) => setDraft({ ...draft, appt_reminder_sms: e.target.value })} /></Field>
-            <Field label="Relance « en attente de validation » (Postproduction → À relancer)" hint="Variables : {bonjour} {client} {seance} {numero} {date} (envoi du BAT) {liste} (créations) {montant} {signature}" className="col-span-3"><Textarea rows={8} value={v('bat_followup_mail') || DEFAULT_BAT_FOLLOWUP} onChange={(e) => setDraft({ ...draft, bat_followup_mail: e.target.value })} /></Field>
-            <Field label="Envoi devis + BAT + RIB" hint="Bouton « Devis + BAT + RIB » d’une commande. Variables : {bonjour} {numero} {devis} {seance} {liste} {rib} {signature}" className="col-span-3"><Textarea rows={12} value={v('proof_quote_mail') || DEFAULT_PROOF_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, proof_quote_mail: e.target.value })} /></Field>
+            <div className="col-span-2 rounded-lg bg-ink-800 px-3 py-2 text-[12.5px] text-mist-300">Les textes des e-mails sont réunis dans <a className="text-gold-300 hover:underline" href="#/modeles-emails">Paramètres → Modèles d’e-mails</a> (avec un aperçu pour un vrai client).</div>
           </div>
         </Card>
         <Card className="col-span-2">
@@ -189,8 +176,7 @@ export default function Settings() {
             <Field label="Contrat d’engagement (articles)" hint="« 1. Titre » sur une ligne = titre d’article. Le tableau du devis, l’échéancier et les signatures sont ajoutés automatiquement." className="col-span-4"><Textarea rows={12} value={v('wedding_contract') || DEFAULT_WEDDING_CONTRACT} onChange={(e) => setDraft({ ...draft, wedding_contract: e.target.value })} /></Field>
             <Field label="Conditions générales de vente" className="col-span-4"><Textarea rows={12} value={v('wedding_cgv') || DEFAULT_WEDDING_CGV} onChange={(e) => setDraft({ ...draft, wedding_cgv: e.target.value })} /></Field>
             <WeddingBrochures />
-            <Field label="E-mail « devis + contrat »" hint="Variables : {bonjour} {maries} {date} {total} {acompte} {brochure} (phrase sur la brochure jointe, vide sans brochure) {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_quote_mail') || DEFAULT_WEDDING_QUOTE_MAIL} onChange={(e) => setDraft({ ...draft, wedding_quote_mail: e.target.value })} /></Field>
-            <Field label="E-mail « fiche de renseignements »" hint="Variables : {bonjour} {signature}" className="col-span-2"><Textarea rows={8} value={v('wedding_info_mail') || DEFAULT_WEDDING_INFO_MAIL} onChange={(e) => setDraft({ ...draft, wedding_info_mail: e.target.value })} /></Field>
+            <div className="col-span-2 rounded-lg bg-ink-800 px-3 py-2 text-[12.5px] text-mist-300">Les textes des e-mails sont réunis dans <a className="text-gold-300 hover:underline" href="#/modeles-emails">Paramètres → Modèles d’e-mails</a> (avec un aperçu pour un vrai client).</div>
           </div>
         </Card>
         <Card className="col-span-2">

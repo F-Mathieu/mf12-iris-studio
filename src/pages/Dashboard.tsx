@@ -93,7 +93,7 @@ export default function Dashboard() {
   );
 }
 
-const GROUPS: Record<Reminder['group'], string> = { tache: 'À faire', livraison: 'Livraisons', fiche: 'Fiches jour J', echeance: 'Échéances de paiement', devis: 'Devis expirés', bat: 'BAT en attente de validation', rappel: 'Rappels d’agenda' };
+const GROUPS: Record<Reminder['group'], string> = { seance: 'Séances à préparer', tache: 'À faire', livraison: 'Livraisons', fiche: 'Fiches jour J', echeance: 'Échéances de paiement', devis: 'Devis expirés', bat: 'BAT en attente de validation', rappel: 'Rappels d’agenda' };
 
 const SRC: Partial<Record<AgendaItem['source'], { label: string; dot: string }>> = {
   seance: { label: 'Séance', dot: 'bg-gold-400' }, rdv: { label: 'RDV vente', dot: 'bg-sky-400' }, mariage: { label: 'Mariage', dot: 'bg-rose-400' },

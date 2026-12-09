@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parsePrintFrame } from '../services/onelab';
-import { Ticket, ArrowDown, ArrowUp, BadgePercent, BookOpenText, Images, CalendarClock, Check, Eye, Gift, ImageOff, Minus, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { Ticket, ArrowDown, ArrowUp, BadgePercent, BookOpenText, Images, CalendarClock, Check, Eye, Gift, History, ImageOff, Minus, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge, Button, Field, IconButton, Input, Loading, Modal, MoneyInput, Select, Stepper, Textarea, useAsync, useConfirm, cx } from './ui';
 import { Lightbox, type LightItem } from './Lightbox';
@@ -98,6 +98,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
     return () => { apiRef.current = null; };
   }, [apiRef]);
 
+  const repeat = useAsync(async () => (mode === 'admin' && !orderId ? (await import('../services/repeatOrder')).repeatCandidate(familyId, sessionId) : null), [mode, orderId, familyId, sessionId]);
   const [loyRefresh, setLoyRefresh] = useState(0);
   const loy = useLoyalty(familyId, loyRefresh);
   const d = data.data;
@@ -361,6 +362,22 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
           {!cart.compositions.length && !cart.items.length && (
             <div className="py-12 text-center text-[13px] text-mist-400"><Sparkles className="mx-auto mb-3 size-6 text-gold-400" />{d.hasCreations ? 'Choisissez une création pour commencer.' : 'Choisissez les produits pour commencer.'}</div>
           )}
+          {mode === 'admin' && !locked && !cart.compositions.length && !cart.items.length && repeat.data && (() => {
+            const r = repeat.data;
+            return (
+              <div className="rounded-xl border border-gold-500/40 bg-gold-500/[0.06] p-3 text-[12.5px]">
+                <div className="flex items-center gap-1.5 font-medium text-gold-200"><History className="size-4" />Client déjà venu{r.same_universe ? ' à ce type de séance' : ''}</div>
+                <div className="mt-1 text-mist-300">{r.session_name}{r.session_date ? ` (${fmtDate(r.session_date, { month: 'long', year: 'numeric' })})` : ''} · commande {r.number} · {eur(r.total_cents)}</div>
+                <Button size="sm" variant="gold" className="mt-2" icon={<History className="size-3.5" />} onClick={() => act(async () => {
+                  const { repeatInto } = await import('../services/repeatOrder');
+                  const res = await repeatInto(cart, r.order_id);
+                  setCart(res.cart);
+                  if (res.dropped.length) toast.warning(`Non repris (absent de la grille de cette séance) : ${res.dropped.join(', ')}`, { duration: 10000 });
+                  return true;
+                }, 'Commande reprise aux prix de cette séance — photos à choisir')}>Reprendre la même commande</Button>
+              </div>
+            );
+          })()}
           {cart.compositions.map((c) => {
             const its = cart.items.filter((i) => i.compositionKey === c.key);
             return (
