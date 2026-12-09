@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { TodoPanel } from '../components/TodoList';
+import { ClientHistory, ClientValueCard } from '../components/ClientHistory';
 import { Ticket, Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, Select, useAsync, useConfirm, useDebounced, cx } from '../components/ui';
 import { ApptStatusPicker, OrderBadge, PayBadge } from '../components/badges';
@@ -84,6 +85,7 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
       </>}>
       {!f ? <Loading /> : (
         <div className="space-y-5">
+          <ClientValueCard familyId={id} refresh={d.data} />
           <FamilyTagsEditor familyId={id} onChanged={onChanged} />
           {f.family.notes && <div className="rounded-xl bg-ink-800 px-4 py-3 text-[13px] text-mist-200">{f.family.notes}</div>}
           <div>
@@ -101,6 +103,7 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
               {!f.orders.length && <div className="px-5 py-3 text-[13px] text-mist-400">Aucune commande.</div>}</div>
           </Card>
           <TodoPanel link={{ familyId: id }} />
+          <ClientHistory familyId={id} />
           <ReferralCard familyId={id} />
         </div>
       )}

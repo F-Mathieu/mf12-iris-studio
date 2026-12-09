@@ -10,26 +10,31 @@ import { invoiceMailBody, invoiceMailSubject, mailtoUrl, noshowMailBody, noshowM
 import { saveFile } from '../lib/files';
 import { slug } from '../lib/format';
 import { clientName, sellerInfo, type InvoiceData, type InvoiceRow } from './invoices';
+import { logEmail, type MailLog } from './history';
 
 export interface MailFile { name: string; bytes: Uint8Array }
 export type MailResult = 'mail' | 'fallback';
 
 /** Opens a new message in Mail with the attachments ('fallback': default mail app via mailto, attach the files by hand). */
-export async function composeMail(m: { to: string; subject: string; body: string; files: MailFile[] }): Promise<MailResult> {
+export async function composeMail(m: { to: string; subject: string; body: string; files: MailFile[]; log?: MailLog }): Promise<MailResult> {
   const mailto = mailtoUrl(m.to, m.subject, m.body);
+  let how: MailResult = 'fallback';
   if (isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    return invoke<MailResult>('compose_mail', { to: m.to, subject: m.subject, body: m.body, files: m.files.map((f) => ({ name: f.name, bytes: Array.from(f.bytes) })), mailto });
+    how = await invoke<MailResult>('compose_mail', { to: m.to, subject: m.subject, body: m.body, files: m.files.map((f) => ({ name: f.name, bytes: Array.from(f.bytes) })), mailto });
+  } else {
+    for (const f of m.files) await saveFile(f.name, f.bytes);
+    window.location.href = mailto;
   }
-  for (const f of m.files) await saveFile(f.name, f.bytes);
-  window.location.href = mailto;
-  return 'fallback';
+  // historique client (fiche client → Historique)
+  await logEmail(m.to, m.subject, m.files.map((f) => f.name), m.log);
+  return how;
 }
 
 export async function emailInvoice(row: InvoiceRow, opts: { to?: string | null; firstName?: string | null; fileName: string }): Promise<MailResult> {
   const data: InvoiceData = JSON.parse(row.data);
   const to = (opts.to ?? data.client.email ?? '').trim();
-  return composeMail({ to, subject: invoiceMailSubject(data), body: invoiceMailBody(data, opts.firstName, await getSetting('invoice_mail_body')), files: [{ name: opts.fileName, bytes: invoicePdfOf(row) }] });
+  return composeMail({ to, subject: invoiceMailSubject(data), body: invoiceMailBody(data, opts.firstName, await getSetting('invoice_mail_body')), files: [{ name: opts.fileName, bytes: invoicePdfOf(row) }], log: { orderId: row.order_id } });
 }
 
 /** Same, from the invoice register: uses the order's current e-mail and contact first name when available. */
@@ -57,6 +62,7 @@ export async function emailOrderRecap(orderId: string): Promise<MailResult> {
       { name: `selection-${o.number}-${slug(o.family_name)}.pdf`, bytes: recap },
       { name: `brochure-${slug(o.session_name)}.pdf`, bytes: brochure },
     ],
+    log: { orderId },
   });
 }
 

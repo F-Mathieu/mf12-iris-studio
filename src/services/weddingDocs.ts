@@ -84,7 +84,7 @@ export async function emailWeddingQuote(id: string): Promise<{ how: MailResult; 
   const how = await composeMail({
     to: (w.email ?? '').trim(), subject: `Devis et contrat — mariage ${coupleName(w)} — ${seller.tradeName}`,
     body: weddingQuoteMailBody(s.wedding_quote_mail || DEFAULT_WEDDING_QUOTE_MAIL, { ...v, bonjour: hello(w), signature: signatureOf(seller) }, brochures.map((b) => b.kind)),
-    files: [{ name: `devis-${q.row.number}-${slug(coupleName(w))}.pdf`, bytes: invoicePdf(q.data) }, contract, ...brochures.map(({ name, bytes }) => ({ name, bytes }))],
+    files: [{ name: `devis-${q.row.number}-${slug(coupleName(w))}.pdf`, bytes: invoicePdf(q.data) }, contract, ...brochures.map(({ name, bytes }) => ({ name, bytes }))], log: { weddingId: id },
   });
   await batch([markQuoteOnRegistration(w.order_id, 'sent')]);
   return { how, number: q.row.number };
@@ -105,7 +105,7 @@ export async function emailWeddingInfo(id: string): Promise<MailResult> {
   const [seller, s, sheet] = await Promise.all([sellerInfo(), getSettings(), weddingSheet(id, true)]);
   const how = await composeMail({
     to: (w.email ?? '').trim(), subject: `Fiche de renseignements — mariage ${coupleName(w)}`,
-    body: fillText(s.wedding_info_mail || DEFAULT_WEDDING_INFO_MAIL, { bonjour: hello(w), signature: signatureOf(seller) }), files: [sheet],
+    body: fillText(s.wedding_info_mail || DEFAULT_WEDDING_INFO_MAIL, { bonjour: hello(w), signature: signatureOf(seller) }), files: [sheet], log: { weddingId: id },
   });
   await batch([updateStmt('weddings', id, { info_sent_at: todayIso(), updated_at: nowIso() })]);
   return how;

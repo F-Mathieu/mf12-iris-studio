@@ -89,6 +89,23 @@ async function freeCode(base: string): Promise<string> {
   throw new Error('Impossible de créer un code unique.');
 }
 
+/**
+ * Code de réduction offert à un client (classement des clients) : réservé à cette famille, une seule utilisation,
+ * proposé automatiquement sur ses prochaines commandes. Noté dans l'historique du client.
+ */
+export async function offerClientCode(familyId: string, v: Value, months: number, label = 'Cadeau fidélité', today = todayIso()): Promise<PromoCode> {
+  if (!!v.pct_bp === !!v.amount_cents) throw new Error('Indiquez une remise en % ou en €.');
+  if (v.pct_bp != null && (v.pct_bp <= 0 || v.pct_bp > 10000)) throw new Error('Pourcentage invalide.');
+  if (v.amount_cents != null && v.amount_cents <= 0) throw new Error('Montant invalide.');
+  const { defaultExpiry } = await import('./giftCards');
+  const id = uid(), now = nowIso();
+  const row = { id, code: await freeCode('FIDELE-'), kind: 'recompense', label: label.trim() || 'Cadeau fidélité', pct_bp: v.pct_bp || null, amount_cents: v.pct_bp ? null : v.amount_cents || null,
+    min_cents: 0, ends_at: months > 0 ? defaultExpiry(today, months) : null, max_uses: 1, once_per_family: 1, family_id: familyId, source_order_id: null, active: 1, created_at: now, updated_at: now };
+  await batch([insertStmt('promo_codes', row), auditStmt('promo_code', id, 'offer', { family: familyId }),
+    insertStmt('client_events', { id: uid(), family_id: familyId, kind: 'autre', title: `Code offert : ${row.code} (− ${valueLabel(v)})`, detail: `${row.label}${row.ends_at ? ` · valable jusqu’au ${row.ends_at.split('-').reverse().join('/')}` : ''}`, at: now, auto: 1, created_at: now })]);
+  return (await one<PromoCode>('SELECT * FROM promo_codes WHERE id=?', [id]))!;
+}
+
 /** Referral code of a family (created on demand). */
 export async function referralCodeOf(familyId: string) { return one<PromoCode>("SELECT * FROM promo_codes WHERE kind='parrainage' AND family_id=?", [familyId]); }
 export async function ensureReferralCode(familyId: string): Promise<PromoCode> {
@@ -106,7 +123,7 @@ export async function ensureReferralCode(familyId: string): Promise<PromoCode> {
 /** Label written on the order / invoice. */
 export function codeLabel(c: Pick<PromoCode, 'kind' | 'code' | 'label'>, v: Value) {
   if (c.kind === 'parrainage') return `Parrainage — code ${c.code} (− ${valueLabel(v)})`;
-  if (c.kind === 'recompense') return `Récompense parrainage — ${c.code}`;
+  if (c.kind === 'recompense') return c.label ? `${c.label} — ${c.code}` : `Récompense parrainage — ${c.code}`;
   return `${c.label || 'Code promo'} — ${c.code}${v.pct_bp ? ` (− ${valueLabel(v)})` : ''}`;
 }
 
@@ -213,7 +230,7 @@ export async function familyReferral(familyId: string): Promise<FamilyReferral> 
          (SELECT substr(o.validated_at,1,10) FROM orders o JOIN order_discounts od ON od.order_id=o.id JOIN promo_codes c ON c.id=od.promo_code_id WHERE o.family_id=f.id AND c.kind='parrainage' AND o.status='validee' ORDER BY o.validated_at LIMIT 1) date
        FROM families f WHERE f.referred_by=? ORDER BY f.name`, [familyId]),
     sel<PromoCode & { used: number; source_family: string | null }>(`SELECT c.*, ${USES} used, (SELECT f2.name FROM orders o2 JOIN families f2 ON f2.id=o2.family_id WHERE o2.id=c.source_order_id) source_family
-       FROM promo_codes c WHERE c.kind='recompense' AND c.family_id=? ORDER BY c.created_at DESC`, [familyId]),
+       FROM promo_codes c WHERE c.kind='recompense' AND c.source_order_id IS NOT NULL AND c.family_id=? ORDER BY c.created_at DESC`, [familyId]),
   ]);
   return { code, sponsor, referred, rewards };
 }
@@ -223,7 +240,7 @@ export async function sponsorsOverview() {
   return sel<{ family_id: string; family: string; first: string | null; email: string | null; code: string; code_id: string; active: number; referred: number; rewards: number; rewards_used: number }>(
     `SELECT f.id family_id, f.name family, f.contact_first_name first, f.email, c.code, c.id code_id, c.active,
        (SELECT count(*) FROM families x WHERE x.referred_by=f.id) referred,
-       (SELECT count(*) FROM promo_codes r WHERE r.kind='recompense' AND r.family_id=f.id) rewards,
-       (SELECT count(*) FROM promo_codes r WHERE r.kind='recompense' AND r.family_id=f.id AND EXISTS (SELECT 1 FROM order_discounts od JOIN orders o ON o.id=od.order_id WHERE od.promo_code_id=r.id AND o.status='validee')) rewards_used
+       (SELECT count(*) FROM promo_codes r WHERE r.kind='recompense' AND r.source_order_id IS NOT NULL AND r.family_id=f.id) rewards,
+       (SELECT count(*) FROM promo_codes r WHERE r.kind='recompense' AND r.source_order_id IS NOT NULL AND r.family_id=f.id AND EXISTS (SELECT 1 FROM order_discounts od JOIN orders o ON o.id=od.order_id WHERE od.promo_code_id=r.id AND o.status='validee')) rewards_used
      FROM promo_codes c JOIN families f ON f.id=c.family_id WHERE c.kind='parrainage' ORDER BY referred DESC, f.name`);
 }

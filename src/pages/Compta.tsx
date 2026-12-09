@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ClientRankingTab } from '../components/ClientRanking';
 import { AlertTriangle, Check, Download, FileDown, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Field, IconButton, Input, Loading, MoneyInput, PageHeader, Select, Stat, Tabs, useAsync, useConfirm } from '../components/ui';
 import { addGeneralExpense, declarationFor, deleteDeclaration, deleteGeneralExpense, GENERAL_EXPENSE_CATEGORIES, listDeclarations, nextDeclaration, purchases, receipts, recordDeclaration, setDeclarationPaid, yearSummary, type GeneralExpenseCategory } from '../services/compta';
@@ -14,7 +15,7 @@ import { act } from '../lib/act';
 import { useApp } from '../store';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-type Tab = 'declaration' | 'recettes' | 'depenses' | 'annee';
+type Tab = 'declaration' | 'recettes' | 'depenses' | 'annee' | 'clients';
 
 export default function Compta() {
   const [params] = useSearchParams();
@@ -22,11 +23,12 @@ export default function Compta() {
   return (
     <>
       <PageHeader title="Compta" subtitle="Micro-entreprise : ce que vous encaissez, ce que vous déclarez à l’URSSAF, ce que vous dépensez. Estimations — à vérifier sur autoentrepreneur.urssaf.fr." />
-      <Tabs className="mb-5" value={tab} onChange={setTab} tabs={[{ id: 'declaration', label: 'Déclaration URSSAF' }, { id: 'recettes', label: 'Livre des recettes' }, { id: 'depenses', label: 'Dépenses' }, { id: 'annee', label: 'Année & seuils' }]} />
+      <Tabs className="mb-5" value={tab} onChange={setTab} tabs={[{ id: 'declaration', label: 'Déclaration URSSAF' }, { id: 'recettes', label: 'Livre des recettes' }, { id: 'depenses', label: 'Dépenses' }, { id: 'annee', label: 'Année & seuils' }, { id: 'clients', label: 'Classement clients' }]} />
       {tab === 'declaration' && <DeclarationTab />}
       {tab === 'recettes' && <ReceiptsTab />}
       {tab === 'depenses' && <ExpensesTab />}
       {tab === 'annee' && <YearTab />}
+      {tab === 'clients' && <ClientRankingTab />}
     </>
   );
 }

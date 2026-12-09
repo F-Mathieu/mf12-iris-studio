@@ -7,7 +7,48 @@ export interface Family {
   id: string; name: string; contact_first_name: string | null; phone: string | null; email: string | null;
   notes: string | null; created_at: string; updated_at: string;
 }
-export interface FamilyRow extends Family { participants_count: number; sessions_count: number; orders_count: number }
+export interface FamilyRow extends Family { participants_count: number; sessions_count: number; orders_count: number; spent_cents: number }
+
+/**
+ * Money the client brought to the business, for a family id column (SQL): validated orders, minus what was paid with
+ * gift cards (counted for the buyer), plus gift cards bought (price paid, minus refunds).
+ */
+const SPENT = (fid: string) => `(COALESCE((SELECT sum(o.total_cents) FROM orders o WHERE o.family_id=${fid} AND o.status='validee'),0)
+  - COALESCE((SELECT sum(p.amount_cents) FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.family_id=${fid} AND o.status='validee' AND p.gift_card_id IS NOT NULL),0)
+  + COALESCE((SELECT sum(g.price_cents - g.refund_cents) FROM gift_cards g WHERE g.buyer_family_id=${fid}),0))`;
+
+export interface ClientValue {
+  spent_cents: number; orders_cents: number; orders_count: number; gift_paid_cents: number; gift_cards_cents: number; gift_cards_count: number;
+  paid_cents: number; due_cents: number; avg_cents: number; sessions_count: number; first_date: string | null; last_date: string | null;
+  rank: number; clients: number;
+}
+
+/** « Valeur du client » : what the family spent, paid, still owes, average order, since when, rank among clients. */
+export async function clientValue(id: string): Promise<ClientValue> {
+  const o = (await one<{ total: number; n: number; paid: number; gift: number; first: string | null; last: string | null }>(
+    `SELECT COALESCE(sum(o.total_cents),0) total, count(*) n,
+       COALESCE((SELECT sum(p.amount_cents) FROM payments p JOIN orders x ON x.id=p.order_id WHERE x.family_id=? AND x.status='validee'),0) paid,
+       COALESCE((SELECT sum(p.amount_cents) FROM payments p JOIN orders x ON x.id=p.order_id WHERE x.family_id=? AND x.status='validee' AND p.gift_card_id IS NOT NULL),0) gift,
+       min(substr(o.created_at,1,10)) first, max(substr(o.created_at,1,10)) last
+     FROM orders o WHERE o.family_id=? AND o.status='validee'`, [id, id, id]))!;
+  const g = (await one<{ cents: number; n: number; first: string | null; last: string | null }>(
+    `SELECT COALESCE(sum(price_cents - refund_cents),0) cents, count(*) n, min(sold_at) first, max(sold_at) last
+     FROM gift_cards WHERE buyer_family_id=?`, [id]))!;
+  const s = (await one<{ n: number; first: string | null; last: string | null }>(
+    `SELECT count(*) n, min(s.date) first, max(s.date) last FROM sessions s WHERE s.id IN
+       (SELECT session_id FROM session_registrations WHERE family_id=? UNION SELECT session_id FROM orders WHERE family_id=? AND status='validee')`, [id, id]))!;
+  const spent = o.total - o.gift + g.cents;
+  // rank = same as Compta → Classement clients (loyalty score)
+  const ranking = await (await import('./clientRanking')).clientRanking();
+  const r = { rank: ranking.find((x) => x.family_id === id)?.rank ?? ranking.length + 1, clients: ranking.length };
+  const dates = (xs: (string | null)[]) => xs.filter((x): x is string => !!x).map((x) => x.slice(0, 10)).sort();
+  const all = dates([o.first, o.last, g.first, g.last, s.first, s.last]);
+  return {
+    spent_cents: spent, orders_cents: o.total, orders_count: o.n, gift_paid_cents: o.gift, gift_cards_cents: g.cents, gift_cards_count: g.n,
+    paid_cents: o.paid - o.gift + g.cents, due_cents: Math.max(0, o.total - o.paid), avg_cents: o.n ? Math.round(o.total / o.n) : 0,
+    sessions_count: s.n, first_date: all[0] ?? null, last_date: all[all.length - 1] ?? null, rank: r.rank, clients: r.clients,
+  };
+}
 
 export async function searchFamilies(q = '', limit = 200): Promise<FamilyRow[]> {
   const where = q.trim()
@@ -19,7 +60,8 @@ export async function searchFamilies(q = '', limit = 200): Promise<FamilyRow[]> 
   return sel<FamilyRow>(
     `SELECT f.*, (SELECT count(*) FROM participants p WHERE p.family_id=f.id) participants_count,
        (SELECT count(*) FROM session_registrations r WHERE r.family_id=f.id) sessions_count,
-       (SELECT count(*) FROM orders o WHERE o.family_id=f.id AND o.status<>'annulee') orders_count
+       (SELECT count(*) FROM orders o WHERE o.family_id=f.id AND o.status<>'annulee') orders_count,
+       ${SPENT('f.id')} spent_cents
      FROM families f ${where} ORDER BY f.name COLLATE NOCASE LIMIT ${limit}`,
     q.trim() ? [l, l, lp, l, l, l, l] : [],
   );
@@ -100,6 +142,7 @@ export async function anonymizeFamily(id: string) {
   await batch([
     { sql: "UPDATE families SET name='Famille anonymisée', contact_first_name=NULL, phone=NULL, email=NULL, notes=NULL, updated_at=? WHERE id=?", params: [nowIso(), id] },
     { sql: "UPDATE participants SET first_name='—', notes=NULL WHERE family_id=?", params: [id] },
+    { sql: 'DELETE FROM client_events WHERE family_id=?', params: [id] },
     auditStmt('family', id, 'anonymize'),
   ]);
 }
@@ -122,6 +165,10 @@ export async function mergeFamilies(keep: string, drop: string) {
     { sql: 'UPDATE orders SET family_id=? WHERE family_id=?', params: [keep, drop] },
     { sql: 'UPDATE participants SET family_id=? WHERE family_id=?', params: [keep, drop] },
     { sql: 'UPDATE OR IGNORE family_tags SET family_id=? WHERE family_id=?', params: [keep, drop] },
+    { sql: 'UPDATE client_events SET family_id=? WHERE family_id=?', params: [keep, drop] },
+    { sql: 'UPDATE todos SET family_id=? WHERE family_id=?', params: [keep, drop] },
+    { sql: 'UPDATE gift_cards SET buyer_family_id=? WHERE buyer_family_id=?', params: [keep, drop] },
+    { sql: 'UPDATE calendar_events SET family_id=? WHERE family_id=?', params: [keep, drop] },
     { sql: 'DELETE FROM families WHERE id=?', params: [drop] },
     auditStmt('family', keep, 'merge', { merged: drop }),
   ]);

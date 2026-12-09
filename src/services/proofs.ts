@@ -157,7 +157,7 @@ export async function emailProofs(orderId: string, ids?: string[], opts: { rib?:
     liste: all.map((p) => `• ${p.label}${p.version > 1 ? ` (version ${p.version})` : ''}`).join('\n'), signature, lien_avis: '', rib });
   const how = await composeMail({
     to: (o.email ?? '').trim(), subject: opts.quote ? `Devis ${quoteNo} et BAT à valider — commande ${o.number} — ${o.session}` : `BAT à valider — commande ${o.number} — ${o.session}`,
-    body, files,
+    body, files, log: { orderId },
   });
   const today = nowIso().slice(0, 10);
   const { markQuoteOnRegistration } = await import('./quotes');

@@ -586,6 +586,15 @@ INSERT INTO automations (id, name, trigger, action, template_id, task_title, off
 ('au_commande_prod', 'Commande validée : lancer la production', 'order_validated', 'task', NULL, 'Lancer la production — {client} ({commande})', 1, 'event', 'tl_postprod', 2, 1, 3, '2026-12-09T00:00:00.000Z'),
 ('au_commande_avis', 'Commande soldée : demander un avis', 'order_paid', 'task', NULL, 'Demander un avis à {client}', 14, 'event', 'tl_com', 1, 1, 4, '2026-12-09T00:00:00.000Z'),
 ('au_seance_tri', 'Séance terminée : trier les photos', 'session_done', 'task', NULL, 'Trier et retoucher les photos — {seance}', 1, 'event', 'tl_postprod', 3, 0, 5, '2026-12-09T00:00:00.000Z');`,
+  /* 47 — historique client : e-mails préparés dans Mail (notés automatiquement), appels, SMS, rendez-vous, notes saisis à la main. */ `
+CREATE TABLE client_events (
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('email','appel','sms','rdv','note','autre')),
+  title TEXT NOT NULL, detail TEXT, at TEXT NOT NULL,
+  order_id TEXT REFERENCES orders(id) ON DELETE SET NULL, wedding_id TEXT REFERENCES weddings(id) ON DELETE SET NULL,
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL, auto INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE INDEX idx_client_events_family ON client_events(family_id, at);`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

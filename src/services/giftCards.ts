@@ -174,5 +174,5 @@ export async function emailGiftCard(id: string) {
   const body = [`Bonjour${first ? ` ${first}` : ''},`, '',
     `Merci pour votre achat ! Vous trouverez ci-joint le bon cadeau n° ${g.number}${g.beneficiary ? ` pour ${g.beneficiary}` : ''}, prêt à être imprimé ou transféré.`,
     g.expires_at ? `Il est valable jusqu’au ${g.expires_at.split('-').reverse().join('/')}.` : '', '', 'Belle journée,', signatureOf(seller)].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
-  return composeMail({ to: (g.buyer_email ?? fam?.email ?? '').trim(), subject: `Votre bon cadeau ${g.number}`, body, files: [{ name, bytes: pdf }] });
+  return composeMail({ to: (g.buyer_email ?? fam?.email ?? '').trim(), subject: `Votre bon cadeau ${g.number}`, body, files: [{ name, bytes: pdf }], log: { familyId: g.buyer_family_id } });
 }

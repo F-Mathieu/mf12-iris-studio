@@ -45,7 +45,7 @@ export const noteReminder = (regId: string, via: ReminderVia, date = nowIso().sl
 export async function emailReminder(r: ApptRow) {
   const { composeMail } = await import('./mail');
   const t = await reminderTexts(r);
-  const how = await composeMail({ to: (r.email ?? '').trim(), subject: t.subject, body: t.mail, files: [] });
+  const how = await composeMail({ to: (r.email ?? '').trim(), subject: t.subject, body: t.mail, files: [], log: { familyId: r.family_id, sessionId: r.session_id } });
   await noteReminder(r.reg_id, 'mail');
   return how;
 }

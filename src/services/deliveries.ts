@@ -100,7 +100,7 @@ export async function deliveryMailText(l: Pick<SentLink, 'first' | 'family' | 's
 }
 
 export async function emailDeliveryLink(l: SentLink): Promise<MailResult> {
-  const how = await composeMail({ to: (l.email ?? '').trim(), subject: `Vos photos — ${l.session}`, body: await deliveryMailText(l), files: [] });
+  const how = await composeMail({ to: (l.email ?? '').trim(), subject: `Vos photos — ${l.session}`, body: await deliveryMailText(l), files: [], log: { orderId: l.order_id } });
   await noteResend(l.order_id, 'mail');
   return how;
 }

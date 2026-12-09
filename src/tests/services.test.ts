@@ -2309,3 +2309,67 @@ describe('enchaînements automatiques et dates de mariage', () => {
     await A.setAutomationActive('au_commande_prod', true);
   });
 });
+
+describe('valeur du client, classement, historique', () => {
+  it('fidèle (3 × 200 €) vs mariage unique ; bons cadeaux comptés pour l’acheteur ; rang ; historique ; code offert', async () => {
+    const F = await import('../services/families');
+    const R = await import('../services/clientRanking');
+    const H = await import('../services/history');
+    const G = await import('../services/giftCards');
+    const P = await import('../services/promoCodes');
+    const T = await import('../services/todos');
+    const x = await setupSale();
+    const fid = x.reg.family_id;
+    const line = (cents: number) => ({ key: uid(), variantId: null, productId: null, category: 'service', productName: 'Séance', variantName: null, compositionKey: null, qty: 1, unitPriceCents: cents, unitCostCents: 0 });
+    // fidèle : 3 séances à 200 €
+    const o1 = await saveCart({ ...emptyCart(x.sid, fid, x.reg.id), items: [line(20000)] }, 'validee');
+    for (const n of ['Noël', 'Printemps']) {
+      const s = await createSession({ name: n, template_id: x.tpl.id });
+      await saveCart({ ...emptyCart(s, fid, null), items: [line(20000)] }, 'validee');
+    }
+    await saveCart({ ...emptyCart(x.sid, fid, x.reg.id), items: [line(99900)] }, 'brouillon'); // brouillon : non compté
+    await addPayment(o1.id, { amount_cents: 20000, method: 'carte', paid_at: '2026-12-01' });
+    // l’autre client : un mariage à 2 000 €, dont 100 € payés avec un bon cadeau acheté par le fidèle
+    const other = await F.saveFamily(null, { name: 'Martin' });
+    const ws = await createSession({ name: 'Mariage Martin', template_id: x.tpl.id });
+    const ow = await saveCart({ ...emptyCart(ws, other, null), items: [line(200000)] }, 'validee');
+    const card = await G.saveGiftCard({ kind: 'montant', amount_cents: 10000, price_cents: 10000, sold_at: '2026-12-02', method: 'carte', buyer_family_id: fid });
+    await G.payWithGiftCard(ow.id, card, 10000, '2026-12-03');
+
+    const v = await F.clientValue(fid);
+    expect(v).toMatchObject({ spent_cents: 70000, orders_cents: 60000, orders_count: 3, gift_cards_cents: 10000, sessions_count: 3, avg_cents: 20000, rank: 1, clients: 2 });
+    expect(v.due_cents).toBe(40000);
+    expect((await F.clientValue(other)).spent_cents).toBe(190000);
+    expect((await F.searchFamilies('Martin'))[0].spent_cents).toBe(190000);
+
+    expect(R.loyaltyScore(60000, 3)).toBe(1800);
+    const rk = await R.clientRanking();
+    expect(rk.map((r) => [r.family_id, r.score, r.rank, r.sessions])).toEqual([[fid, 2100, 1, 3], [other, 1900, 2, 1]]);
+    expect((await R.clientRanking({ sort: 'spent' }))[0].family_id).toBe(other);
+    expect(await R.clientRanking({ from: '2000-01-01', to: '2000-12-31' })).toEqual([]);
+
+    // historique
+    await run('UPDATE families SET email=? WHERE id=?', ['Fidele@Ex.fr', fid]);
+    await H.logEmail('fidele@ex.fr ', 'Votre sélection', ['selection.pdf']);
+    await H.logEmail('inconnu@ex.fr', 'Rien', []);
+    const note = await H.saveClientEvent(fid, { kind: 'appel', title: 'Questions sur l’album', at: '2026-12-05T10:30:00' });
+    await expect(H.saveClientEvent(fid, { kind: 'note', title: ' ' })).rejects.toThrow(/titre/);
+    await T.saveTodo({ title: 'Rappeler', family_id: fid });
+    const code = await P.offerClientCode(fid, { pct_bp: 1000 }, 6, 'Cadeau fidélité', '2026-12-09');
+    expect(code).toMatchObject({ kind: 'recompense', family_id: fid, ends_at: '2027-06-09' });
+    expect(P.codeLabel(code, { pct_bp: 1000 })).toBe(`Cadeau fidélité — ${code.code}`);
+    expect((await P.availableRewards(fid, '2026-12-10')).map((c) => c.id)).toEqual([code.id]);
+    const h = await H.clientHistory(fid);
+    const kinds = new Set(h.map((i) => i.kind));
+    for (const k of ['email', 'appel', 'commande', 'paiement', 'bon', 'tache', 'seance', 'autre']) expect(kinds.has(k as never)).toBe(true);
+    expect(h.find((i) => i.kind === 'email')).toMatchObject({ title: 'Votre sélection', detail: expect.stringContaining('selection.pdf') });
+    expect(h.some((i) => i.title.startsWith('Code offert : FIDELE-'))).toBe(true);
+    expect(h.find((i) => i.eventId === note)!.at).toBe('2026-12-05T10:30:00');
+    expect(h.every((a, i) => i === 0 || h[i - 1].at >= a.at)).toBe(true); // plus récent d’abord
+    expect(await H.countClientEvents(other)).toBe(0);
+    await H.deleteClientEvent(note);
+    // anonymisation : historique effacé
+    await F.anonymizeFamily(fid);
+    expect(await H.countClientEvents(fid)).toBe(0);
+  });
+});

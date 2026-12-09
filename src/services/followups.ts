@@ -100,7 +100,7 @@ export async function sendFollowUp(kind: FollowUpKind, orderId: string): Promise
   } else {
     subject = `Votre avis compte — ${o.session}`; template = s.review_mail || DEFAULT_REVIEW_MAIL;
   }
-  const how = await composeMail({ to: (o.email ?? '').trim(), subject, body: fillMail(template, vars), files: [] });
+  const how = await composeMail({ to: (o.email ?? '').trim(), subject, body: fillMail(template, vars), files: [], log: { orderId } });
   await batch([auditStmt('order', orderId, ACTION[kind], { mail: true })]);
   return how;
 }
@@ -128,7 +128,7 @@ export async function sendValidationReminder(orderId: string): Promise<MailResul
   const [s, seller] = await Promise.all([getSettings(), sellerInfo()]);
   const vars: Record<string, string> = { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), seance: o.session, numero: o.order_number,
     montant: eur(o.total_cents), date: fmtDate(o.bat_sent ?? o.since), validite: '', lien_avis: '', liste: o.tasks.replace(/ ; /g, ', '), signature: signatureOf(seller) };
-  const how = await composeMail({ to: (o.email ?? '').trim(), subject: `Validation de vos visuels — ${o.session}`, body: fillMail(s.bat_followup_mail || DEFAULT_BAT_FOLLOWUP, vars), files: [] });
+  const how = await composeMail({ to: (o.email ?? '').trim(), subject: `Validation de vos visuels — ${o.session}`, body: fillMail(s.bat_followup_mail || DEFAULT_BAT_FOLLOWUP, vars), files: [], log: { orderId } });
   await noteValidationReminder(orderId, 'mail');
   return how;
 }

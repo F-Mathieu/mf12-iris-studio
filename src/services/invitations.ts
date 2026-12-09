@@ -70,7 +70,7 @@ export async function invitationText(c: PastClient, sessionId: string) {
 export async function emailInvitation(c: PastClient, sessionId: string) {
   const { composeMail } = await import('./mail');
   const t = await invitationText(c, sessionId);
-  const how = await composeMail({ to: (c.email ?? '').trim(), subject: t.subject, body: t.body, files: [] });
+  const how = await composeMail({ to: (c.email ?? '').trim(), subject: t.subject, body: t.body, files: [], log: { familyId: c.family_id, sessionId } });
   await noteInvitation(c.family_id, sessionId, 'mail');
   return how;
 }
