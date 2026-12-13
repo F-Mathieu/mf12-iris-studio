@@ -117,6 +117,14 @@ export async function deleteProof(id: string) {
   await batch([{ sql: 'DELETE FROM proofs WHERE id=?', params: [id] }, auditStmt('order', p.order_id, 'bat_supprime', { label: p.label, version: p.version, status: p.status })]);
 }
 
+/** Deletes several BAT at once (each noted in the order history). */
+export async function deleteProofs(ids: string[]) {
+  if (!ids.length) return 0;
+  const rows = await sel<{ id: string; order_id: string; label: string; version: number; status: string }>(`SELECT id, order_id, label, version, status FROM proofs WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  await batch(rows.flatMap((p) => [{ sql: 'DELETE FROM proofs WHERE id=?', params: [p.id] }, auditStmt('order', p.order_id, 'bat_supprime', { label: p.label, version: p.version, status: p.status })]));
+  return rows.length;
+}
+
 /** E-mail with the BAT to send (« à envoyer » and current versions), then marked « envoyé ». */
 /** Text of the BAT e-mail; a custom text without {rib} gets the RIB sentence just before the signature. */
 export function proofMailBody(template: string, vars: Record<string, string>): string {

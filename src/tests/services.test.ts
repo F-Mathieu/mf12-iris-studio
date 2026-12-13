@@ -1302,6 +1302,11 @@ describe('BAT', () => {
     await P.deleteProof(l[2].id);
     expect((await P.listProofs(o.id)).map((p) => p.label)).toEqual(['Acrylique 40x40', 'Acrylique 40x40']);
     expect((await sel("SELECT * FROM audit_logs WHERE entity_id=? AND action='bat_supprime'", [o.id])).length).toBe(1);
+    // several at once
+    expect(await P.deleteProofs((await P.listProofs(o.id)).map((p) => p.id))).toBe(2);
+    expect(await P.listProofs(o.id)).toEqual([]);
+    expect((await sel("SELECT * FROM audit_logs WHERE entity_id=? AND action='bat_supprime'", [o.id])).length).toBe(3);
+    expect(await P.deleteProofs([])).toBe(0);
   });
 });
 

@@ -3,7 +3,7 @@ import { Check, FileImage, FileSignature, Mail, MessageSquareWarning, Plus, Rota
 import { Badge, Button, Card, CardHeader, IconButton, Modal, Select, useAsync, useConfirm, cx } from './ui';
 import { DEFAULT_PROOF_STYLE, PROOF_STYLES, PROOF_STYLE_SHORT, type ProofStyle } from '../lib/proof';
 import { getSetting } from '../services/base';
-import { addProofs, ribFile, deleteProof, emailProofs, listProofs, proofImage, PROOF_STATUS, setProofStatus, type Proof, type ProofStatus } from '../services/proofs';
+import { addProofs, ribFile, deleteProof, deleteProofs, emailProofs, listProofs, proofImage, PROOF_STATUS, setProofStatus, type Proof, type ProofStatus } from '../services/proofs';
 import { pickFiles } from '../lib/files';
 import { fmtDate } from '../lib/format';
 import { eur } from '../lib/money';
@@ -31,16 +31,25 @@ export function OrderProofs({ orderId, unpaid = 0, onChange }: { orderId: string
   const list = useAsync(() => listProofs(orderId), [orderId]);
   const [view, setView] = useState<Proof | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
   const ribAvail = useAsync(async () => !!(await ribFile()) || !!(await getSetting('iban')).trim(), []);
   const [rib, setRib] = useState<boolean | null>(null);
   const defStyle = useAsync(async () => ((await getSetting('proof_style')) as ProofStyle) || DEFAULT_PROOF_STYLE, []);
   const [style, setStyle] = useState<ProofStyle | null>(null);
   const proofStyle = style ?? defStyle.data ?? DEFAULT_PROOF_STYLE;
   const withRib = rib ?? (unpaid > 0 && !!ribAvail.data);
-  const reload = () => { list.reload(); onChange?.(); };
+  const reload = () => { setSel(new Set()); list.reload(); onChange?.(); };
   const current = (list.data ?? []).filter((p) => p.status !== 'remplace');
   const old = (list.data ?? []).filter((p) => p.status === 'remplace');
   const toSend = current.filter((p) => p.status === 'a_envoyer').length;
+  const picked = current.filter((p) => sel.has(p.id));
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const removePicked = async () => {
+    const sent = picked.filter((p) => p.status !== 'a_envoyer').length;
+    if (!(await confirm({ title: `Supprimer ${picked.length} BAT ?`, danger: true, confirm: 'Supprimer',
+      text: `${picked.map((p) => `${p.label} v${p.version}`).join('\n')}${sent ? `\n\n${sent} déjà envoyé(s) ou traité(s) : ils seront retirés de la commande (noté dans l’historique) ; l’e-mail déjà envoyé au client n’est pas rappelé.` : ''}` }))) return;
+    await act(() => deleteProofs(picked.map((p) => p.id)).then((n) => { reload(); return n; }), (n) => `${n} BAT supprimé(s)`);
+  };
   const add = async (label?: string) => {
     const files = await pickFiles([{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }], !label);
     if (!files.length) return;
@@ -67,10 +76,21 @@ export function OrderProofs({ orderId, unpaid = 0, onChange }: { orderId: string
             onClick={() => act(() => emailProofs(orderId, toSend ? undefined : current.map((p) => p.id), { quote: true }).then((r) => { reload(); return r; }),
               (r) => `Devis ${r.quote} + ${r.count} BAT + RIB ${r.how === 'mail' ? 'prêts dans Mail' : 'enregistrés — joignez-les au message'}`)}>Devis + BAT + RIB</Button>
       </div>
+      {current.length > 1 && (
+        <div className="flex items-center gap-3 border-b border-ink-700/50 px-5 py-2 text-[12.5px]">
+          <label className="flex cursor-pointer items-center gap-2 text-mist-300">
+            <input type="checkbox" className="size-4 accent-[rgb(212,175,105)]" checked={picked.length === current.length}
+              ref={(el) => { if (el) el.indeterminate = picked.length > 0 && picked.length < current.length; }}
+              onChange={(e) => setSel(e.target.checked ? new Set(current.map((p) => p.id)) : new Set())} />
+            {picked.length ? `${picked.length} sélectionné(s)` : 'Tout sélectionner'}</label>
+          {picked.length > 0 && <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={removePicked}>Supprimer la sélection ({picked.length})</Button>}
+        </div>
+      )}
       {!current.length ? <div className="px-5 py-4 text-[12.5px] text-mist-400">Aucun BAT. Exportez le tirage ou le montage depuis Lightroom / Photoshop puis « Ajouter ».</div> : (
         <div className="divide-y divide-ink-700/50">
           {current.map((p) => (
             <div key={p.id} className="flex items-center gap-3 px-5 py-3 text-[13px]">
+              {current.length > 1 && <input type="checkbox" aria-label={`Sélectionner ${p.label}`} className="size-4 shrink-0 accent-[rgb(212,175,105)]" checked={sel.has(p.id)} onChange={() => toggle(p.id)} />}
               <Thumb id={p.id} className="size-16 rounded bg-ink-900" onClick={() => setView(p)} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2"><span className="truncate font-medium">{p.label}</span><span className="text-mist-400">v{p.version}</span><Badge tone={TONE[p.status]}>{PROOF_STATUS[p.status]}</Badge></div>
