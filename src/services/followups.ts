@@ -132,3 +132,32 @@ export async function sendValidationReminder(orderId: string): Promise<MailResul
   await noteValidationReminder(orderId, 'mail');
   return how;
 }
+
+/**
+ * Relance « en douceur » du solde d’une commande validée (Commandes → Relancer par e-mail) : modèle balance_mail,
+ * phrase {etat} si des créations sont reçues / prêtes, RIB joint s’il est enregistré. Noté dans l’historique (relance_solde).
+ */
+export async function sendBalanceReminder(orderId: string): Promise<MailResult> {
+  const o = await one<{ number: string; total_cents: number; status: string; email: string | null; first: string | null; family: string; session: string; paid: number }>(
+    `SELECT o.number, o.total_cents, o.status, f.email, f.contact_first_name first, f.name family, s.name session,
+       COALESCE((SELECT sum(amount_cents) FROM payments p WHERE p.order_id=o.id),0) paid
+     FROM orders o JOIN families f ON f.id=o.family_id JOIN sessions s ON s.id=o.session_id WHERE o.id=?`, [orderId]);
+  if (!o) throw new Error('Commande introuvable');
+  if (o.status !== 'validee' || o.total_cents - o.paid <= 0) throw new Error(`Commande ${o.number} : rien à régler`);
+  if (!o.email?.trim()) throw new Error(`${o.family} : pas d’adresse e-mail`);
+  const st = new Set((await sel<{ status: string }>('SELECT DISTINCT status FROM production_tasks WHERE order_id=? AND deleted_at IS NULL', [orderId])).map((r) => r.status));
+  const etat = st.has('recu') ? 'Bonne nouvelle : vos créations sont arrivées à l’atelier et n’attendent plus que vous !'
+    : st.has('livre') ? 'J’espère que vos créations vous plaisent !'
+    : st.has('fichier_pret') ? 'Bonne nouvelle : vos fichiers sont prêts !' : '';
+  const { ribFile } = await import('./proofs');
+  const [s, seller, rib] = await Promise.all([getSettings(), sellerInfo(), ribFile()]);
+  const iban = (s.iban ?? '').trim();
+  const vars: Record<string, string> = { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), seance: o.session, numero: o.number,
+    montant: eur(o.total_cents - o.paid), etat, signature: signatureOf(seller),
+    rib: rib ? 'Vous trouverez mon RIB en pièce jointe si vous souhaitez régler par virement.' : iban ? `Vous pouvez régler par virement : IBAN ${iban}.` : '' };
+  const { renderTemplate } = await import('./mailTemplates');
+  const subject = `Votre commande ${o.number} — ${o.session}`;
+  const how = await composeMail({ to: o.email.trim(), subject, body: await renderTemplate('balance_mail', vars), files: rib ? [rib] : [], log: { orderId } });
+  await batch([auditStmt('order', orderId, 'relance_solde', { mail: true, montant: o.total_cents - o.paid })]);
+  return how;
+}

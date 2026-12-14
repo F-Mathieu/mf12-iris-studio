@@ -2541,3 +2541,24 @@ describe('modèles d’e-mails, fiche de la journée, reprise de commande', () =
     expect((await loadCart(saved.id)).items).toHaveLength(1);
   });
 });
+
+describe('commandes : filtre postproduction, relance du solde', () => {
+  it('filtre par étape de postproduction ; texte de relance sans la phrase d’état si rien n’est reçu', async () => {
+    const x = await setupSale();
+    const item = () => ({ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', compositionKey: null, qty: 1, unitPriceCents: 18900, unitCostCents: 0 });
+    const a = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [item()] }, 'validee');
+    const b = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [item()] }, 'validee');
+    expect((await sel('SELECT * FROM production_tasks WHERE order_id=?', [a.id])).length).toBeGreaterThan(0);
+    await run("UPDATE production_tasks SET status='recu' WHERE order_id=?", [a.id]);
+    await run("UPDATE production_tasks SET status='commande_fournisseur' WHERE order_id=?", [b.id]);
+    const { listOrders } = await import('../services/orders');
+    expect((await listOrders({ production: 'recu', payment: 'a_payer' })).map((r) => r.id)).toEqual([a.id]);
+    expect((await listOrders({ production: 'commande_fournisseur' })).map((r) => r.prod_statuses)).toEqual(['commande_fournisseur']);
+    await addPayment(a.id, { amount_cents: 18900, method: 'carte', paid_at: '2026-12-01' });
+    expect(await listOrders({ production: 'recu', payment: 'a_payer' })).toEqual([]);
+    const M = await import('../services/mailTemplates');
+    const txt = await M.renderTemplate('balance_mail', { bonjour: 'Bonjour Julie,', montant: '189,00 €', numero: b.number, seance: 'Vente', etat: '', rib: '', signature: 'Iris' });
+    expect(txt).toContain('Il reste 189,00 € à régler');
+    expect(txt).not.toMatch(/\{etat\}|\{rib\}|arrivées/);
+  });
+});

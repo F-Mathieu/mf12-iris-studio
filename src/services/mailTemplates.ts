@@ -46,6 +46,17 @@ Il est valable jusqu’au {validite}.
 Belle journée,
 {signature}`;
 
+export const DEFAULT_BALANCE_MAIL = `{bonjour}
+
+J’espère que vous allez bien !
+{etat}
+Il reste {montant} à régler sur votre commande {numero} ({seance}).
+{rib}
+Vous pouvez aussi régler lors de notre prochain rendez-vous, comme vous préférez. N’hésitez pas à me dire si vous avez la moindre question.
+
+Belle journée,
+{signature}`;
+
 export interface MailTemplate {
   key: string; label: string; group: string; where: string; subject: string; def: string; vars: string[];
   /** SMS (no subject, short) */ sms?: boolean;
@@ -57,7 +68,7 @@ export const VAR_HELP: Record<string, string> = {
   montant: 'montant', date: 'date', heure: 'heure', lieu: 'lieu (« à … »)', validite: 'date de validité', reglement: 'état du règlement', signature: 'votre signature',
   lien: 'lien de téléchargement', expiration: 'date de fin du lien', liste: 'liste des créations / BAT', rib: 'phrase RIB / IBAN', devis: 'n° du devis', lien_avis: 'lien d’avis Google',
   ancienne_seance: 'dernière séance du client', maries: 'prénoms des mariés', total: 'total du devis', acompte: 'acompte', brochure: 'phrase sur la brochure jointe',
-  palier: 'palier de fidélité', jours: 'jours d’avance', code: 'code de réduction', remise: 'valeur de la remise', beneficiaire: '« pour … » (bénéficiaire)',
+  palier: 'palier de fidélité', jours: 'jours d’avance', code: 'code de réduction', remise: 'valeur de la remise', beneficiaire: '« pour … » (bénéficiaire)', etat: 'phrase selon la postproduction (ex. créations reçues)',
 };
 
 const SEANCE = 'Séances & commandes', RELANCES = 'Relances & avis', RDV = 'Rendez-vous', LIVR = 'BAT & livraison', MARIAGE = 'Mariages', FID = 'Fidélité & cadeaux';
@@ -68,6 +79,7 @@ export const MAIL_TEMPLATES: MailTemplate[] = [
   { key: 'invoice_mail_body', label: 'Envoi de la facture', group: SEANCE, where: 'Commande → Facture → e-mail', subject: 'Facture – {seance} – MF/1.2', def: DEFAULT_INVOICE_MAIL, vars: ['bonjour', 'prenom', 'client', 'numero', 'date', 'seance', 'montant', 'reglement', 'signature'] },
   { key: 'invite_mail', label: 'Invitation des anciens clients', group: SEANCE, where: 'Séance → Inscrits → Inviter d’anciens clients', subject: '{seance} – MF/1.2', def: '', vars: ['bonjour', 'prenom', 'client', 'seance', 'date', 'lieu', 'ancienne_seance', 'signature'] },
   { key: 'quote_followup_mail', label: 'Relance d’un devis', group: RELANCES, where: 'Tableau de bord → Relances', subject: 'Votre devis {numero} — {seance}', def: DEFAULT_QUOTE_FOLLOWUP, vars: ['bonjour', 'client', 'seance', 'numero', 'montant', 'date', 'validite', 'signature'] },
+  { key: 'balance_mail', label: 'Relance du solde à régler', group: RELANCES, where: 'Commandes → Relancer par e-mail', subject: 'Votre commande {numero} — {seance}', def: DEFAULT_BALANCE_MAIL, vars: ['bonjour', 'client', 'seance', 'numero', 'montant', 'etat', 'rib', 'signature'] },
   { key: 'payment_followup_mail', label: 'Rappel d’échéance', group: RELANCES, where: 'Tableau de bord → Relances', subject: 'Rappel d’échéance — {seance}', def: DEFAULT_PAYMENT_FOLLOWUP, vars: ['bonjour', 'client', 'seance', 'numero', 'montant', 'date', 'signature'] },
   { key: 'review_mail', label: 'Demande d’avis', group: RELANCES, where: 'Tableau de bord → Relances', subject: 'Votre avis compte — {seance}', def: DEFAULT_REVIEW_MAIL, vars: ['bonjour', 'client', 'seance', 'numero', 'lien_avis', 'signature'] },
   { key: 'bat_followup_mail', label: 'Relance « en attente de validation »', group: RELANCES, where: 'Postproduction → À relancer', subject: 'Validation de vos visuels — {seance}', def: DEFAULT_BAT_FOLLOWUP, vars: ['bonjour', 'client', 'seance', 'numero', 'date', 'liste', 'signature'] },
@@ -131,6 +143,7 @@ export async function previewVars(familyId: string | null): Promise<Record<strin
     liste: items?.l || '• Fusion 4 iris\n• Acrylique 40 × 40 cm', rib: 'Vous trouverez également mon RIB en pièce jointe si vous souhaitez régler par virement.',
     devis: 'D2026-0012', lien_avis: s.google_review_link || 'https://g.page/r/…', ancienne_seance: o?.session ?? 'Noël 2025',
     maries: 'Léa & Hugo', total: eur(250000), acompte: eur(75000), brochure: 'Vous trouverez aussi ma brochure en pièce jointe.',
+    etat: 'Bonne nouvelle : vos créations sont arrivées à l’atelier et n’attendent plus que vous !',
     palier, jours: '7', code: 'FIDELE-42', remise: '10 %', beneficiaire: ' pour Léa',
   };
 }

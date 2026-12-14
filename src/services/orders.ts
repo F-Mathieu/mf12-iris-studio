@@ -26,9 +26,11 @@ export interface OrderRow {
   id: string; number: string; status: OrderStatus; session_id: string; family_id: string; session_name: string; family_name: string;
   subtotal_cents: number; discount_cents: number; total_cents: number; paid_cents: number; created_at: string; validated_at: string | null;
   payment_due_date: string | null; items_count: number;
+  /** comma-separated production statuses of the order (listOrders) */ prod_statuses?: string | null;
+  family_email?: string | null; family_phone?: string | null; contact_first_name?: string | null; balance_reminded_at?: string | null;
 }
 
-export async function listOrders(f: { q?: string; sessionId?: string; familyId?: string; status?: string; from?: string; to?: string; payment?: string } = {}): Promise<OrderRow[]> {
+export async function listOrders(f: { q?: string; sessionId?: string; familyId?: string; status?: string; from?: string; to?: string; payment?: string; production?: string } = {}): Promise<OrderRow[]> {
   const w: string[] = [], p: string[] = [];
   if (f.q?.trim()) { w.push('(o.number LIKE ? OR fa.name LIKE ? OR s.name LIKE ?)'); p.push(like(f.q), like(f.q), like(f.q)); }
   if (f.sessionId) { w.push('o.session_id=?'); p.push(f.sessionId); }
@@ -36,10 +38,14 @@ export async function listOrders(f: { q?: string; sessionId?: string; familyId?:
   if (f.status) { w.push('o.status=?'); p.push(f.status); }
   if (f.from) { w.push('substr(o.created_at,1,10)>=?'); p.push(f.from); }
   if (f.to) { w.push('substr(o.created_at,1,10)<=?'); p.push(f.to); }
+  if (f.production) { w.push('EXISTS (SELECT 1 FROM production_tasks t WHERE t.order_id=o.id AND t.deleted_at IS NULL AND t.status=?)'); p.push(f.production); }
   const rows = await sel<OrderRow>(
     `SELECT o.*, s.name session_name, fa.name family_name,
        COALESCE((SELECT sum(amount_cents) FROM payments pa WHERE pa.order_id=o.id),0) paid_cents,
-       (SELECT COALESCE(sum(qty),0) FROM order_items i WHERE i.order_id=o.id) items_count
+       (SELECT COALESCE(sum(qty),0) FROM order_items i WHERE i.order_id=o.id) items_count,
+       (SELECT group_concat(DISTINCT t.status) FROM production_tasks t WHERE t.order_id=o.id AND t.deleted_at IS NULL) prod_statuses,
+       fa.email family_email, fa.phone family_phone, fa.contact_first_name contact_first_name,
+       (SELECT max(created_at) FROM audit_logs a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='relance_solde') balance_reminded_at
      FROM orders o JOIN sessions s ON s.id=o.session_id JOIN families fa ON fa.id=o.family_id
      ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY o.created_at DESC LIMIT 2000`, p);
   return f.payment ? rows.filter((r) => r.status === 'validee' && paymentStatus(r.total_cents, r.paid_cents) === f.payment) : rows;
