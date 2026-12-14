@@ -12,7 +12,7 @@ import type { InvoiceData } from '../services/invoices';
 import { eur } from './money';
 import { fmtDate } from './format';
 import { layoutRich, drawRich, lineHeight, type Seg } from './richPdf';
-import { sketchesBlock } from './pdfSketch';
+import { drawIrisSketch, sketchesBlock } from './pdfSketch';
 import { docTheme, G, MUTED, pageChrome, pageFooter, SANS, SEMI, DISPLAY, TEXT, useFonts } from './pdfTheme';
 
 const BOX_L = 26, BOX_R = 184, BOX_W = BOX_R - BOX_L, PAD = 5;
@@ -90,33 +90,63 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   const textW = BOX_W - 2 * PAD - PRICE_W;
   // no subtitle (session / wedding name): the lines speak for themselves
   blocks.push({ h: 4, draw: () => {} });
-  // lines
-  for (const l of d.lines) {
-    doc.setFont(SANS, 'bold'); doc.setFontSize(11.5);
-    const tl = doc.splitTextToSize(l.label, textW) as string[];
+  /** One line (label, description, amount) drawn from x0 with the given text width. */
+  const lineBlock = (l: InvoiceData['lines'][number], x0: number, tw: number, noDetail = false, gap = 5, fs = 11.5): Block => {
+    const detail = noDetail ? undefined : l.detail;
+    doc.setFont(SANS, 'bold'); doc.setFontSize(fs);
+    const tl = doc.splitTextToSize(l.label, tw) as string[];
     const th = tl.length * lineHeight(doc);
     let desc: Seg[][] = [];
     let plain: string[] = [];
-    if (l.detail && l.rich) { doc.setFont(SANS, 'normal'); doc.setFontSize(10.5); desc = layoutRich(doc, l.detail, textW); }
-    else if (l.detail) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); plain = doc.splitTextToSize(l.detail, textW) as string[]; }
+    if (detail && l.rich) { doc.setFont(SANS, 'normal'); doc.setFontSize(10.5); desc = layoutRich(doc, detail, tw); }
+    else if (detail) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); plain = doc.splitTextToSize(detail, tw) as string[]; }
     doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); const dlh = lineHeight(doc); doc.setLineHeightFactor(1.15);
     doc.setFontSize(9.5); const plh = lineHeight(doc);
-    const h = th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0) + 5;
-    blocks.push({ h, draw: (y) => {
-      doc.setFont(SANS, 'bold'); doc.setFontSize(11.5); doc.setTextColor(...TEXT);
-      doc.text(tl, BOX_L + PAD, y, { baseline: 'top' });
+    const h = th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0) + gap;
+    return { h, draw: (y) => {
+      doc.setFont(SANS, 'bold'); doc.setFontSize(fs); doc.setTextColor(...TEXT);
+      doc.text(tl, x0, y, { baseline: 'top' });
       if (l.qty > 1) { doc.setFont(SANS, 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED); doc.text(`${l.qty} × ${eur(l.unit)}`, BOX_R - PAD, y + 0.6, { align: 'right', baseline: 'top' }); }
       let yy = y + th, lastTop = y + th - th / tl.length;
-      if (desc.length) { doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); yy = drawRich(doc, desc, BOX_L + PAD, yy + 1.5, TEXT); doc.setLineHeightFactor(1.15); lastTop = yy - dlh; }
-      if (plain.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(plain, BOX_L + PAD, yy + 0.8, { baseline: 'top' }); yy += 0.8 + plain.length * plh; lastTop = yy - plh; }
+      if (desc.length) { doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); yy = drawRich(doc, desc, x0, yy + 1.5, TEXT); doc.setLineHeightFactor(1.15); lastTop = yy - dlh; }
+      if (plain.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(plain, x0, yy + 0.8, { baseline: 'top' }); yy += 0.8 + plain.length * plh; lastTop = yy - plh; }
       // amount on the last line of the block (as on the reference quote)
       doc.setFont(SANS, 'bold'); doc.setFontSize(12); doc.setTextColor(...TEXT);
       doc.text(eur(l.total), BOX_R - PAD, l.qty > 1 && lastTop < y + 5 ? y + 5 : lastTop, { align: 'right', baseline: 'top' });
+    } };
+  };
+  // devis: each creation with its layout sketch on the left and its lines (creation + products) beside it
+  const grouped = devis && !!d.sketches?.length && d.lines.some((l) => l.group != null);
+  const SK = 32; // sketch column (mm)
+  for (let i = 0; i < d.lines.length; i++) {
+    const l = d.lines[i];
+    const sk = grouped && l.group != null ? d.sketches![l.group] : undefined;
+    if (!sk) { blocks.push(lineBlock(l, BOX_L + PAD, textW)); continue; }
+    const g = l.group;
+    const members: InvoiceData['lines'] = [];
+    while (i < d.lines.length && d.lines[i].group === g) members.push(d.lines[i++]);
+    i--;
+    const x0 = BOX_L + PAD + SK, tw = textW - SK;
+    // products: « pour la création … » is obvious here; the print format stays in the label
+    const parts = members.map((m, k) => lineBlock(m, x0, tw, k > 0, 2.6, 10.5));
+    doc.setFont(SANS, 'normal'); doc.setFontSize(7.2);
+    const legend = sk.iris > 1 ? (doc.splitTextToSize(sk.names.map((nm, n) => `${n + 1} ${nm}`).join('   '), SK - 4) as string[]) : [];
+    const skH = 17, legendH = legend.length * 3;
+    const linesH = parts.reduce((t, b) => t + b.h, 0);
+    const h = Math.max(linesH, skH + (legendH ? legendH + 1.5 : 0) + 1) + 3.5;
+    blocks.push({ h, draw: (y) => {
+      doc.setFillColor(248, 247, 244); doc.roundedRect(BOX_L + 2, y - 3, BOX_W - 4, h - 1.5, 1.6, 1.6, 'F');
+      drawIrisSketch(doc, BOX_L + PAD - 1, y - 1, SK - 6, skH, sk.iris, sk.format[0], sk.format[1], sk.iris > 1 ? sk.orientation : null, sk.iris > 1);
+      if (legend.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(7.2); doc.setTextColor(...MUTED); doc.text(legend, BOX_L + PAD - 1 + (SK - 6) / 2, y + skH + 1.6, { align: 'center', baseline: 'top' }); }
+      let yy = y;
+      for (const b of parts) { b.draw(yy); yy += b.h; }
     } });
   }
   // subtotal / discounts
   if (d.discounts.length) {
-    const rows: [string, string][] = [['Total brut', eur(d.subtotal)], ...d.discounts.map((x) => [x.label, avoir ? `+ ${eur(Math.abs(x.amount))}` : `- ${eur(x.amount)}`] as [string, string])];
+    const merged = new Map<string, number>();
+    for (const x of d.discounts) merged.set(x.label, (merged.get(x.label) ?? 0) + x.amount);
+    const rows: [string, string][] = [['Total brut', eur(d.subtotal)], ...[...merged].map(([label, amount]) => [label, avoir ? `+ ${eur(Math.abs(amount))}` : `- ${eur(amount)}`] as [string, string])];
     blocks.push({ h: rows.length * 5.2 + 4, draw: (y) => {
       doc.setDrawColor(210, 212, 215); doc.setLineWidth(0.2); doc.line(BOX_L + PAD + 70, y, BOX_R - PAD, y);
       doc.setFont(SANS, 'normal'); doc.setFontSize(10); doc.setTextColor(...TEXT);
@@ -154,14 +184,18 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   doc.setFontSize(7.4);
   const payLines = pay.map((t) => doc.splitTextToSize(t, leftW - 4) as string[]);
   const termsH = 6 + termLines.reduce((a, l) => a + l.length * 3.7 + 0.8, 0) + (payLines.length ? 8 + payLines.reduce((a, l) => a + l.length * 3.2, 0) : 0);
-  const closingH = 15 + Math.max(termsH, devis ? 44 : 30);
+  const closingH = Math.max(termsH + 12, devis ? 43 : 32);
 
   /* ---- placement (pagination) */
   let page = 1;
   let y = boxTop + 10 + 5;
   const deliveryH = delivery ? 9 : 0;
-  for (const b of blocks) {
-    if (y + b.h + deliveryH > LIMIT) {
+  // never leave the TOTAL alone on the last page: the last line(s) go with it
+  const lastLine = blocks.length - 1 - (d.discounts.length ? 1 : 0) - (devis && d.remarks ? 1 : 0);
+  for (const [bi, b] of blocks.entries()) {
+    const rest = blocks.slice(bi).reduce((t, x) => t + x.h, 0);
+    const keepWithTotal = bi === lastLine && bi > 1 && y + b.h + deliveryH <= LIMIT && y + rest + deliveryH + 4 + closingH > LIMIT;
+    if (y + b.h + deliveryH > LIMIT || keepWithTotal) {
       frame(boxTop, y + 2); doc.addPage(); page++; pageChrome(doc, title, false, s.tradeName);
       boxTop = 22; head(boxTop, true); y = boxTop + 10 + 5;
     }
@@ -215,7 +249,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   }
 
   // sketches of the creations (devis) on their own page
-  if (devis && d.sketches?.length) {
+  if (devis && d.sketches?.length && !grouped) {
     doc.addPage(); pageChrome(doc, title, false, s.tradeName);
     doc.setFont('helvetica', 'normal');
     sketchesBlock(doc, 24, d.sketches, { left: 20, width: 170, bottom: 30 });
