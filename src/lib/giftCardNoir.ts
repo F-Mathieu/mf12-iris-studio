@@ -16,7 +16,8 @@ const W = 210, H = 148;
 export interface GiftCardNoir {
   brand: Brand; number: string; kind: 'montant' | 'prestation'; amount_cents: number; label: string | null;
   beneficiary: string | null; message: string | null; expires_at: string | null;
-  /** Photo already cropped to 104:140 (JPEG data URL). */ photo?: string | null;
+  /** Photo already cropped to 104:136 (JPEG data URL). */ photo?: string | null;
+  /** < 1: photo smaller than its frame, centred */ photoScale?: number;
   universe?: string | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null; showValue?: boolean;
 }
 
@@ -39,7 +40,10 @@ export function giftCardNoirPdf(d: GiftCardNoir): Uint8Array {
   useFonts(doc);
   doc.setFillColor(0, 0, 0); doc.rect(0, 0, W, H, 'F');
   // photo (left), then the frame on top
-  if (d.photo) { try { doc.addImage(d.photo, 'JPEG', 6, 6, 104, 136, undefined, 'FAST'); } catch { /* no photo */ } }
+  if (d.photo) {
+    const k = Math.max(0.5, Math.min(1, d.photoScale ?? 1)), pw = 104 * k, ph = 136 * k;
+    try { doc.addImage(d.photo, 'JPEG', 6 + (104 - pw) / 2, 6 + (136 - ph) / 2, pw, ph, undefined, 'FAST'); } catch { /* no photo */ }
+  }
   doc.setDrawColor(...FRAME); doc.setLineWidth(0.35); doc.rect(4.8, 4.8, W - 9.6, H - 9.6);
 
   const cx = 151;

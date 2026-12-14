@@ -203,6 +203,19 @@ function GiftCardDialog({ card, offer, onClose, onSaved }: { card: GiftCard | nu
                 </div>)}
             </div>
             <CoverPicker className="" title="Photo du bon" hint="Vide : la couleur du thème avec votre nom." universeId={design.universeId ?? null} value={design.mediaId ?? null} onChange={(m) => set({ design: { ...design, mediaId: m } })} />
+            {design.mediaId && (
+              <div className="grid grid-cols-3 gap-3 rounded-xl border border-ink-700 p-3 text-[12.5px]">
+                {([['photoSize', 'Taille de la photo', 50, 200, 100, '%'], ['photoX', 'Gauche ↔ droite', -100, 100, 0, ''], ['photoY', 'Haut ↕ bas', -100, 100, 0, '']] as const).map(([k, l, min, max, def, unit]) => (
+                  <label key={k} className="block">
+                    <div className="mb-1 flex justify-between text-mist-300"><span>{l}</span><span className="tabular text-mist-400">{design[k] ?? def}{unit}</span></div>
+                    <input type="range" min={min} max={max} step={5} value={design[k] ?? def} className="w-full accent-[rgb(212,175,105)]"
+                      onChange={(e) => set({ design: { ...design, [k]: Number(e.target.value) === def ? null : Number(e.target.value) } })} />
+                  </label>))}
+                <div className="col-span-3 flex items-center justify-between text-[11.5px] text-mist-400">
+                  <span>Moins de 100 % : la photo rétrécit dans son cadre (design Noir & or). Plus de 100 % : zoom ; les curseurs déplacent alors le cadrage.</span>
+                  {(design.photoSize != null || design.photoX != null || design.photoY != null) && <button className="text-gold-300 hover:text-gold-200" onClick={() => set({ design: { ...design, photoSize: null, photoX: null, photoY: null } })}>Réinitialiser</button>}
+                </div>
+              </div>)}
             <Field label="Notes internes (non imprimées)"><Input value={v.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
           </div>
           <div>

@@ -15,7 +15,8 @@ export const GIFT_STATUS: Record<GiftStatus, string> = { valide: 'Valide', parti
 export type GiftLayout = 'classique' | 'noir';
 export const GIFT_LAYOUTS: Record<GiftLayout, string> = { classique: 'Classique (clair)', noir: 'Noir & or' };
 export interface GiftDesign { theme?: string | null; mediaId?: string | null; universeId?: string | null; showValue?: boolean;
-  layout?: GiftLayout | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null }
+  layout?: GiftLayout | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null;
+  /** photo in its frame: size in % (50–200, 100 = fills the frame), offset in % (−100…100) */ photoSize?: number | null; photoX?: number | null; photoY?: number | null }
 /** « Offert » : bon offert par la photographe, sans paiement ni recette. */
 export const GIFT_OFFERED = 'offert' as const;
 export type GiftMethod = PaymentMethod | typeof GIFT_OFFERED;
@@ -172,17 +173,19 @@ async function renderGift(g: GiftFields): Promise<Uint8Array> {
   const uTheme = d.universeId ? (await one<{ present_theme: string | null }>('SELECT present_theme FROM universes WHERE id=?', [d.universeId]))?.present_theme : null;
   const fam = g.buyer_family_id ? await one<{ name: string; contact_first_name: string | null }>('SELECT name, contact_first_name FROM families WHERE id=?', [g.buyer_family_id]) : null;
   const from = clean(g.buyer_name) ?? (fam ? [fam.contact_first_name, fam.name].filter(Boolean).join(' ') : null);
+  const size = Math.max(50, Math.min(200, d.photoSize ?? 100));
+  const frame = { zoom: size / 100, x: (d.photoX ?? 0) / 100, y: (d.photoY ?? 0) / 100 };
   const uName = d.universeId ? (await one<{ name: string }>('SELECT name FROM universes WHERE id=?', [d.universeId]))?.name ?? null : null;
   if (d.layout === 'noir') {
     const { giftCardNoirPdf } = await import('../lib/giftCardNoir');
     const { refreshDocTheme } = await import('./docTheme');
     await refreshDocTheme().catch(() => undefined);
     return giftCardNoirPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary),
-      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 104 / 140, 1600) : null, universe: uName,
+      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 104 / 136, 1800, 0.86, frame) : null, photoScale: Math.min(1, size / 100), universe: uName,
       overline: clean(d.overline), title: clean(d.title), script: clean(d.script), badge: clean(d.badge), showValue: d.showValue });
   }
   return giftCardPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary), from,
-    message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 92 / 148, 1400) : null, theme: d.theme || uTheme || null, showValue: d.showValue,
+    message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 92 / 148, 1400, 0.84, frame) : null, theme: d.theme || uTheme || null, showValue: d.showValue,
     conditions: (await getSettings()).gift_card_conditions?.trim() || null });
 }
 
