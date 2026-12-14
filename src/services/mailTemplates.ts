@@ -46,6 +46,14 @@ Il est valable jusqu’au {validite}.
 Belle journée,
 {signature}`;
 
+export const DEFAULT_GIFT_OFFERED_MAIL = `{bonjour}
+
+J’ai le plaisir de vous offrir ce bon cadeau{beneficiaire} ! Vous le trouverez ci-joint (n° {numero}).
+Il est valable jusqu’au {validite}.
+
+Au plaisir de vous retrouver,
+{signature}`;
+
 export const DEFAULT_BALANCE_MAIL = `{bonjour}
 
 J’espère que vous allez bien !
@@ -94,6 +102,7 @@ export const MAIL_TEMPLATES: MailTemplate[] = [
   { key: 'loyalty_card_mail', label: 'Carte de fidélité', group: FID, where: 'Fidélité / fiche client → Envoyer la carte', subject: 'Votre carte de fidélité {palier}', def: DEFAULT_LOYALTY_CARD_MAIL, vars: ['bonjour', 'prenom', 'client', 'palier', 'signature'] },
   { key: 'priority_mail', label: 'Réservation en priorité', group: FID, where: 'Fidélité → Réservation en priorité', subject: 'En avant-première : {seance}', def: DEFAULT_PRIORITY_MAIL, vars: ['bonjour', 'prenom', 'client', 'palier', 'seance', 'date', 'jours', 'signature'] },
   { key: 'client_code_mail', label: 'Code de réduction offert', group: FID, where: 'Compta → Classement clients → Offrir un code', subject: 'Un petit cadeau pour vous', def: DEFAULT_CLIENT_CODE_MAIL, vars: ['bonjour', 'prenom', 'client', 'code', 'remise', 'validite', 'signature'] },
+  { key: 'gift_offered_mail', label: 'Bon cadeau offert', group: FID, where: 'Bons cadeaux → e-mail (bon offert)', subject: 'Un bon cadeau pour vous', def: DEFAULT_GIFT_OFFERED_MAIL, vars: ['bonjour', 'prenom', 'numero', 'beneficiaire', 'validite', 'signature'] },
   { key: 'gift_card_mail', label: 'Bon cadeau (à l’acheteur)', group: FID, where: 'Bons cadeaux → e-mail', subject: 'Votre bon cadeau {numero}', def: DEFAULT_GIFT_CARD_MAIL, vars: ['bonjour', 'prenom', 'numero', 'beneficiaire', 'validite', 'signature'] },
 ];
 

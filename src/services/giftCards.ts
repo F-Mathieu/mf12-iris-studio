@@ -11,12 +11,20 @@ export type GiftKind = keyof typeof GIFT_KIND;
 export type GiftStatus = 'valide' | 'partiel' | 'utilise' | 'expire' | 'annule';
 export const GIFT_STATUS: Record<GiftStatus, string> = { valide: 'Valide', partiel: 'Entamé', utilise: 'Utilisé', expire: 'Expiré', annule: 'Annulé' };
 /** Visual of the card (PDF). */
-export interface GiftDesign { theme?: string | null; mediaId?: string | null; universeId?: string | null; showValue?: boolean }
+/** layout 'noir' = fond noir, cadre et titres dorés (modèle iris) ; textes vides = valeurs par défaut. */
+export type GiftLayout = 'classique' | 'noir';
+export const GIFT_LAYOUTS: Record<GiftLayout, string> = { classique: 'Classique (clair)', noir: 'Noir & or' };
+export interface GiftDesign { theme?: string | null; mediaId?: string | null; universeId?: string | null; showValue?: boolean;
+  layout?: GiftLayout | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null }
+/** « Offert » : bon offert par la photographe, sans paiement ni recette. */
+export const GIFT_OFFERED = 'offert' as const;
+export type GiftMethod = PaymentMethod | typeof GIFT_OFFERED;
+export const giftMethodLabel = (m: string) => (m === GIFT_OFFERED ? 'Offert' : PAYMENT_METHODS[m as PaymentMethod] ?? m);
 
 export interface GiftCard {
   id: string; number: string; kind: GiftKind; amount_cents: number; price_cents: number; label: string | null;
   buyer_family_id: string | null; buyer_name: string | null; buyer_email: string | null; buyer_phone: string | null;
-  beneficiary: string | null; message: string | null; sold_at: string; method: PaymentMethod; expires_at: string | null;
+  beneficiary: string | null; message: string | null; sold_at: string; method: GiftMethod; expires_at: string | null;
   cancelled_at: string | null; refund_cents: number; design: string | null; notes: string | null; created_at: string;
   used_cents: number; balance_cents: number; status: GiftStatus; uses: number;
 }
@@ -62,7 +70,7 @@ async function nextNumber(soldAt: string) {
 export interface GiftInput {
   id?: string; kind: GiftKind; amount_cents: number; price_cents?: number | null; label?: string | null;
   buyer_family_id?: string | null; buyer_name?: string | null; buyer_email?: string | null; buyer_phone?: string | null;
-  beneficiary?: string | null; message?: string | null; sold_at: string; method: PaymentMethod; expires_at?: string | null;
+  beneficiary?: string | null; message?: string | null; sold_at: string; method: GiftMethod; expires_at?: string | null;
   design?: GiftDesign | null; notes?: string | null;
 }
 const clean = (s: string | null | undefined) => s?.trim() || null;
@@ -74,19 +82,21 @@ export const giftInputOf = (g: GiftCard): GiftInput => ({ id: g.id, kind: g.kind
 /** Sells a card (new) or edits it. The amounts, date and method of sale are locked once the card has been used. */
 export async function saveGiftCard(g: GiftInput): Promise<string> {
   if (!Number.isInteger(g.amount_cents) || g.amount_cents <= 0) throw new Error('Valeur du bon invalide.');
-  const price = g.price_cents ?? g.amount_cents;
+  const offered = g.method === GIFT_OFFERED;
+  const price = offered ? 0 : g.price_cents ?? g.amount_cents;
   if (!Number.isInteger(price) || price < 0) throw new Error('Prix de vente invalide.');
   if (g.kind === 'prestation' && !clean(g.label)) throw new Error('Décrivez la prestation offerte.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(g.sold_at)) throw new Error('Date de vente invalide.');
   if (g.expires_at && g.expires_at < g.sold_at) throw new Error('La date de validité précède la date de vente.');
-  if (!(g.method in PAYMENT_METHODS)) throw new Error('Moyen de paiement invalide.');
+  if (!offered && !(g.method in PAYMENT_METHODS)) throw new Error('Moyen de paiement invalide.');
   const now = nowIso();
   const row = { kind: g.kind, amount_cents: g.amount_cents, price_cents: price, label: clean(g.label), buyer_family_id: g.buyer_family_id || null,
     buyer_name: clean(g.buyer_name), buyer_email: clean(g.buyer_email), buyer_phone: clean(g.buyer_phone), beneficiary: clean(g.beneficiary), message: clean(g.message),
     sold_at: g.sold_at, method: g.method, expires_at: g.expires_at || null, design: g.design ? JSON.stringify(g.design) : null, notes: clean(g.notes), updated_at: now };
+  if (g.design?.universeId) await rememberUniverseDesign(g.design);
   if (!g.id) {
     const id = uid();
-    await batch([insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at), ...row, created_at: now }), auditStmt('gift_card', id, 'vente', { amount: g.amount_cents, price })]);
+    await batch([insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at), ...row, created_at: now }), auditStmt('gift_card', id, offered ? 'offert' : 'vente', { amount: g.amount_cents, price })]);
     await (await import('./loyalty')).checkLoyalty(row.buyer_family_id);
     return id;
   }
@@ -100,6 +110,20 @@ export async function saveGiftCard(g: GiftInput): Promise<string> {
   await batch([updateStmt('gift_cards', g.id, row), auditStmt('gift_card', g.id, 'modification', { before: cur })]);
   return g.id;
 }
+
+/** Design of the gift cards per universe (layout, texts, theme) — the photo stays chosen per card. */
+type UniverseDesign = Pick<GiftDesign, 'layout' | 'overline' | 'title' | 'script' | 'badge' | 'theme' | 'showValue'>;
+async function universeDesigns(): Promise<Record<string, UniverseDesign>> {
+  try { return JSON.parse((await getSettings()).gift_universe_designs || '{}'); } catch { return {}; }
+}
+async function rememberUniverseDesign(d: GiftDesign) {
+  const all = await universeDesigns();
+  all[d.universeId!] = { layout: d.layout ?? 'classique', overline: d.overline ?? null, title: d.title ?? null, script: d.script ?? null, badge: d.badge ?? null, theme: d.theme ?? null, showValue: d.showValue };
+  const { setSetting } = await import('./base');
+  await setSetting('gift_universe_designs', JSON.stringify(all));
+}
+/** Design last used for this universe (applied when the universe is chosen on a new card). */
+export const universeDesign = async (universeId: string): Promise<UniverseDesign | null> => (await universeDesigns())[universeId] ?? null;
 
 /** Cancels an unused card; refund = negative receipt on the cancellation date. */
 export async function cancelGiftCard(id: string, refund: boolean, date = nowIso().slice(0, 10)) {
@@ -148,6 +172,15 @@ async function renderGift(g: GiftFields): Promise<Uint8Array> {
   const uTheme = d.universeId ? (await one<{ present_theme: string | null }>('SELECT present_theme FROM universes WHERE id=?', [d.universeId]))?.present_theme : null;
   const fam = g.buyer_family_id ? await one<{ name: string; contact_first_name: string | null }>('SELECT name, contact_first_name FROM families WHERE id=?', [g.buyer_family_id]) : null;
   const from = clean(g.buyer_name) ?? (fam ? [fam.contact_first_name, fam.name].filter(Boolean).join(' ') : null);
+  const uName = d.universeId ? (await one<{ name: string }>('SELECT name FROM universes WHERE id=?', [d.universeId]))?.name ?? null : null;
+  if (d.layout === 'noir') {
+    const { giftCardNoirPdf } = await import('../lib/giftCardNoir');
+    const { refreshDocTheme } = await import('./docTheme');
+    await refreshDocTheme().catch(() => undefined);
+    return giftCardNoirPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary),
+      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 104 / 140, 1600) : null, universe: uName,
+      overline: clean(d.overline), title: clean(d.title), script: clean(d.script), badge: clean(d.badge), showValue: d.showValue });
+  }
   return giftCardPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary), from,
     message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 92 / 148, 1400) : null, theme: d.theme || uTheme || null, showValue: d.showValue,
     conditions: (await getSettings()).gift_card_conditions?.trim() || null });
@@ -173,7 +206,8 @@ export async function emailGiftCard(id: string) {
   const first = fam?.contact_first_name ?? g.buyer_name?.split(' ')[0] ?? null;
   const seller = await sellerInfo();
   const { renderTemplate } = await import('./mailTemplates');
-  const body = await renderTemplate('gift_card_mail', { bonjour: first ? `Bonjour ${first},` : 'Bonjour,', prenom: first ?? '', numero: g.number,
+  const offered = g.method === GIFT_OFFERED;
+  const body = await renderTemplate(offered ? 'gift_offered_mail' : 'gift_card_mail', { bonjour: first ? `Bonjour ${first},` : 'Bonjour,', prenom: first ?? '', numero: g.number,
     beneficiaire: g.beneficiary ? ` pour ${g.beneficiary}` : '', validite: g.expires_at ? g.expires_at.split('-').reverse().join('/') : '', signature: signatureOf(seller) });
-  return composeMail({ to: (g.buyer_email ?? fam?.email ?? '').trim(), subject: `Votre bon cadeau ${g.number}`, body, files: [{ name, bytes: pdf }], log: { familyId: g.buyer_family_id } });
+  return composeMail({ to: (g.buyer_email ?? fam?.email ?? '').trim(), subject: offered ? 'Un bon cadeau pour vous' : `Votre bon cadeau ${g.number}`, body, files: [{ name, bytes: pdf }], log: { familyId: g.buyer_family_id } });
 }

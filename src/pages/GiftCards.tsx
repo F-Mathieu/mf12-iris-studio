@@ -4,14 +4,15 @@ import { Ban, FileDown, Gift, Mail, Pencil, Plus } from 'lucide-react';
 import { Badge, Button, IconButton, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Stat, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { CoverPicker } from '../components/CoverPicker';
 import { PdfPageCanvas } from '../components/PdfViewer';
-import { cancelGiftCard, defaultExpiry, emailGiftCard, getGiftCard, giftCardPdfOf, giftCardPreview, giftCardUses, giftInputOf, giftMonths, GIFT_KIND, GIFT_STATUS, listGiftCards, saveGiftCard,
-  type GiftCard, type GiftInput, type GiftStatus } from '../services/giftCards';
+import { cancelGiftCard, defaultExpiry, emailGiftCard, getGiftCard, giftCardPdfOf, giftCardPreview, giftCardUses, giftInputOf, giftMonths, GIFT_KIND, GIFT_STATUS, listGiftCards, saveGiftCard, GIFT_LAYOUTS, GIFT_OFFERED, giftMethodLabel, universeDesign,
+  type GiftCard, type GiftLayout, type GiftInput, type GiftStatus } from '../services/giftCards';
 import { PAYMENT_METHODS, type PaymentMethod } from '../services/orders';
 import { searchFamilies } from '../services/families';
 import { listUniverses } from '../services/universes';
 import { getSettings, setSetting } from '../services/base';
 import { PRESENT_THEMES } from '../client/themes';
 import { GIFT_CONDITIONS } from '../lib/giftCard';
+import { noirTexts } from '../lib/giftCardNoir';
 import { saveFile, PDF_FILTER } from '../lib/files';
 import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
@@ -26,7 +27,7 @@ export default function GiftCards() {
   const confirm = useConfirm();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'' | GiftStatus>('');
-  const [edit, setEdit] = useState<GiftCard | 'new' | null>(null);
+  const [edit, setEdit] = useState<GiftCard | 'new' | 'offer' | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const rows = useMemo(() => (list.data ?? []).filter((g) => (!status || g.status === status)
     && (!q.trim() || [g.number, g.buyer_name, g.beneficiary, g.label, g.buyer_email].some((v) => v?.toLowerCase().includes(q.trim().toLowerCase())))), [list.data, q, status]);
@@ -42,9 +43,9 @@ export default function GiftCards() {
   return (
     <>
       <PageHeader title="Bons cadeaux" subtitle="Vendus et encaissés à la vente (livre des recettes), puis utilisés comme règlement d’une commande."
-        actions={<Button variant="gold" icon={<Plus className="size-4" />} onClick={() => setEdit('new')}>Vendre un bon cadeau</Button>} />
+        actions={<><Button icon={<Gift className="size-4" />} onClick={() => setEdit('offer')}>Offrir un bon</Button><Button variant="gold" icon={<Plus className="size-4" />} onClick={() => setEdit('new')}>Vendre un bon cadeau</Button></>} />
       <div className="mb-5 grid grid-cols-4 gap-3">
-        <Stat label={`Vendus en ${year}`} value={all.filter((g) => g.sold_at.startsWith(year) && g.status !== 'annule').length} sub={eur(all.filter((g) => g.sold_at.startsWith(year) && g.status !== 'annule').reduce((s, g) => s + g.price_cents, 0))} />
+        <Stat label={`Vendus en ${year}`} value={all.filter((g) => g.sold_at.startsWith(year) && g.status !== 'annule' && g.method !== GIFT_OFFERED).length} sub={`${eur(all.filter((g) => g.sold_at.startsWith(year) && g.status !== 'annule').reduce((s, g) => s + g.price_cents, 0))}${(() => { const n = all.filter((g) => g.sold_at.startsWith(year) && g.status !== 'annule' && g.method === GIFT_OFFERED).length; return n ? ` · ${n} offert(s)` : ''; })()}`} />
         <Stat label="En circulation" value={open.length} sub={`${eur(open.reduce((s, g) => s + g.balance_cents, 0))} à utiliser`} accent />
         <Stat label="Expirent dans 30 j" value={open.filter((g) => g.expires_at && g.expires_at <= new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)).length} />
         <Stat label="Utilisés" value={all.filter((g) => g.status === 'utilise').length} />
@@ -59,8 +60,8 @@ export default function GiftCards() {
         <Card>
           <DataTable<GiftCard> rows={rows} rowKey={(g) => g.id} onRowClick={(g) => setDetail(g.id)} columns={[
             { key: 'n', header: 'N°', sort: (g) => g.number, cell: (g) => <span className="whitespace-nowrap font-mono text-[12.5px]">{g.number}</span> },
-            { key: 'd', header: 'Vendu le', sort: (g) => g.sold_at, cell: (g) => fmtDate(g.sold_at) },
-            { key: 'b', header: 'Acheteur → bénéficiaire', cell: (g) => <div className="text-[13px]">{g.buyer_name ?? '—'}<span className="text-mist-400"> → {g.beneficiary ?? '—'}</span></div> },
+            { key: 'd', header: 'Date', sort: (g) => g.sold_at, cell: (g) => <span className="whitespace-nowrap">{fmtDate(g.sold_at)}{g.method === GIFT_OFFERED && <Badge tone="gold" className="ml-1.5">Offert</Badge>}</span> },
+            { key: 'b', header: 'Acheteur → bénéficiaire', cell: (g) => <div className="text-[13px]">{g.buyer_name ?? (g.method === GIFT_OFFERED ? 'Offert' : '—')}<span className="text-mist-400"> → {g.beneficiary ?? '—'}</span></div> },
             { key: 'k', header: 'Bon', cell: (g) => <div className="max-w-[220px] truncate" title={g.label ?? ''}>{g.kind === 'prestation' ? g.label : GIFT_KIND.montant}</div> },
             { key: 'v', header: 'Valeur', align: 'right', sort: (g) => g.amount_cents, cell: (g) => <span className="whitespace-nowrap">{eur(g.amount_cents)}</span> },
             { key: 's', header: 'Solde', align: 'right', sort: (g) => g.balance_cents, cell: (g) => <span className={cx('whitespace-nowrap', g.balance_cents ? 'font-medium' : 'text-mist-500')}>{eur(g.balance_cents)}</span> },
@@ -77,7 +78,7 @@ export default function GiftCards() {
         </Card>
       )}
       <GiftSettings />
-      {edit && <GiftCardDialog card={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={(id, isNew) => { setEdit(null); list.reload(); if (isNew) setDetail(id); }} />}
+      {edit && <GiftCardDialog card={edit === 'new' || edit === 'offer' ? null : edit} offer={edit === 'offer'} onClose={() => setEdit(null)} onSaved={(id, isNew) => { setEdit(null); list.reload(); if (isNew) setDetail(id); }} />}
       {detail && <GiftDetail id={detail} onClose={() => setDetail(null)} onPdf={pdf} onMail={mail} />}
     </>
   );
@@ -88,7 +89,7 @@ function GiftDetail({ id, onClose, onPdf, onMail }: { id: string; onClose: () =>
   const d = useAsync(async () => ({ g: await getGiftCard(id), uses: await giftCardUses(id) }), [id]);
   const g = d.data?.g;
   return (
-    <Modal open onClose={onClose} title={g ? `Bon cadeau ${g.number}` : 'Bon cadeau'} subtitle={g ? `${g.kind === 'prestation' ? g.label : `Montant de ${eur(g.amount_cents)}`} · vendu le ${fmtDate(g.sold_at)} (${PAYMENT_METHODS[g.method]}, ${eur(g.price_cents)})` : undefined}
+    <Modal open onClose={onClose} title={g ? `Bon cadeau ${g.number}` : 'Bon cadeau'} subtitle={g ? `${g.kind === 'prestation' ? g.label : `Montant de ${eur(g.amount_cents)}`} · ${g.method === GIFT_OFFERED ? `offert le ${fmtDate(g.sold_at)}` : `vendu le ${fmtDate(g.sold_at)} (${giftMethodLabel(g.method)}, ${eur(g.price_cents)})`}` : undefined}
       footer={g && <><Button variant="ghost" icon={<Mail className="size-4" />} onClick={() => onMail(g.id)}>E-mail à l’acheteur</Button><div className="flex-1" /><Button icon={<FileDown className="size-4" />} onClick={() => onPdf(g.id)}>Bon cadeau (PDF)</Button></>}>
       {!g ? <Loading /> : (
         <div className="space-y-4 text-[13px]">
@@ -116,11 +117,11 @@ function GiftDetail({ id, onClose, onPdf, onMail }: { id: string; onClose: () =>
   );
 }
 
-function GiftCardDialog({ card, onClose, onSaved }: { card: GiftCard | null; onClose: () => void; onSaved: (id: string, isNew: boolean) => void }) {
+function GiftCardDialog({ card, offer, onClose, onSaved }: { card: GiftCard | null; offer?: boolean; onClose: () => void; onSaved: (id: string, isNew: boolean) => void }) {
   const init = useAsync(async () => {
     const months = await giftMonths();
     const today = todayIso();
-    return card ? giftInputOf(card) : ({ kind: 'montant', amount_cents: 5000, price_cents: null, sold_at: today, method: 'carte', expires_at: defaultExpiry(today, months), design: {} } as GiftInput);
+    return card ? giftInputOf(card) : ({ kind: offer ? 'prestation' : 'montant', amount_cents: 5000, price_cents: offer ? 0 : null, sold_at: today, method: offer ? GIFT_OFFERED : 'carte', expires_at: defaultExpiry(today, months), design: {} } as GiftInput);
   }, [card?.id]);
   const [f, setF] = useState<GiftInput | null>(null);
   const [famQ, setFamQ] = useState('');
@@ -131,6 +132,14 @@ function GiftCardDialog({ card, onClose, onSaved }: { card: GiftCard | null; onC
   const used = !!card?.uses;
   const set = (p: Partial<GiftInput>) => setF({ ...v!, ...p });
   const design = v?.design ?? {};
+  const offered = v?.method === GIFT_OFFERED;
+  const chooseUniverse = async (id: string | null) => {
+    const base = { ...design, universeId: id };
+    // a new card takes the design last used for this universe (layout, texts, colour); the photo stays to choose
+    const u = !card && id ? await universeDesign(id) : null;
+    set({ design: u ? { ...base, ...u } : base });
+  };
+  const tx = noirTexts({ kind: v?.kind ?? 'montant', amount_cents: v?.amount_cents ?? 0, universe: unis.data?.find((u) => u.id === design.universeId)?.name ?? null, overline: null, title: null, script: null, badge: null });
   // live preview (PDF), refreshed shortly after each change
   useEffect(() => {
     if (!v) return;
@@ -140,11 +149,11 @@ function GiftCardDialog({ card, onClose, onSaved }: { card: GiftCard | null; onC
     }, 400);
     return () => { on = false; clearTimeout(t); };
   }, [JSON.stringify(v)]);
-  const save = () => act(() => saveGiftCard(v!), card ? 'Bon cadeau modifié' : 'Bon cadeau enregistré (recette du jour de vente)').then((id) => id && onSaved(id, !card));
+  const save = () => act(() => saveGiftCard(v!), card ? 'Bon cadeau modifié' : offered ? 'Bon cadeau offert enregistré (sans recette)' : 'Bon cadeau enregistré (recette du jour de vente)').then((id) => id && onSaved(id, !card));
   return (
-    <Modal open onClose={onClose} size="xl" title={card ? `Modifier le bon ${card.number}` : 'Vendre un bon cadeau'}
-      subtitle={card ? (used ? 'Déjà utilisé : la valeur, le prix et la vente ne peuvent plus changer.' : undefined) : 'Le prix payé est inscrit au livre des recettes à la date de vente.'}
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!v} onClick={save}>{card ? 'Enregistrer' : 'Enregistrer la vente'}</Button></>}>
+    <Modal open onClose={onClose} size="xl" title={card ? `Modifier le bon ${card.number}` : offered ? 'Offrir un bon cadeau' : 'Vendre un bon cadeau'}
+      subtitle={card ? (used ? 'Déjà utilisé : la valeur, le prix et la vente ne peuvent plus changer.' : undefined) : offered ? 'Bon offert par vous : aucun paiement, rien au livre des recettes.' : 'Le prix payé est inscrit au livre des recettes à la date de vente.'}
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!v} onClick={save}>{card ? 'Enregistrer' : offered ? 'Enregistrer le bon offert' : 'Enregistrer la vente'}</Button></>}>
       {!v ? <Loading /> : (
         <div className="grid grid-cols-[1fr_380px] gap-6">
           <div className="space-y-4">
@@ -155,12 +164,14 @@ function GiftCardDialog({ card, onClose, onSaved }: { card: GiftCard | null; onC
             {v.kind === 'prestation' && <Field label="Prestation offerte"><Input value={v.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="Séance iris famille + 1 création" /></Field>}
             <div className="grid grid-cols-3 gap-3">
               <Field label={v.kind === 'prestation' ? 'Valeur (utilisable en règlement)' : 'Valeur du bon'}><MoneyInput value={v.amount_cents} onChange={(c) => !used && set({ amount_cents: c ?? 0 })} /></Field>
-              <Field label="Prix payé" hint="Vide = la valeur"><MoneyInput value={v.price_cents ?? null} placeholder={(v.amount_cents / 100).toFixed(2).replace('.', ',')} onChange={(c) => !used && set({ price_cents: c })} /></Field>
-              <Field label="Vendu le"><Input type="date" value={v.sold_at} disabled={used} onChange={(e) => set({ sold_at: e.target.value })} /></Field>
+              {offered ? <Field label="Prix payé"><Input value="Offert (0 €)" disabled /></Field>
+                : <Field label="Prix payé" hint="Vide = la valeur"><MoneyInput value={v.price_cents ?? null} placeholder={(v.amount_cents / 100).toFixed(2).replace('.', ',')} onChange={(c) => !used && set({ price_cents: c })} /></Field>}
+              <Field label={offered ? 'Offert le' : 'Vendu le'}><Input type="date" value={v.sold_at} disabled={used} onChange={(e) => set({ sold_at: e.target.value })} /></Field>
             </div>
-            <div className="flex flex-wrap gap-2">{(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((k) => <Button key={k} size="sm" variant={v.method === k ? 'gold' : 'subtle'} disabled={used} onClick={() => set({ method: k })}>{PAYMENT_METHODS[k]}</Button>)}</div>
+            <div className="flex flex-wrap gap-2">{(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((k) => <Button key={k} size="sm" variant={v.method === k ? 'gold' : 'subtle'} disabled={used} onClick={() => set({ method: k, price_cents: offered ? null : v.price_cents })}>{PAYMENT_METHODS[k]}</Button>)}
+              <Button size="sm" variant={offered ? 'gold' : 'subtle'} disabled={used} icon={<Gift className="size-3.5" />} title="Bon offert par vous : pas de paiement, pas de recette" onClick={() => set({ method: GIFT_OFFERED, price_cents: 0 })}>Offert (sans paiement)</Button></div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Acheteur (offert par)">
+              <Field label={offered ? 'Client lié (facultatif)' : 'Acheteur (offert par)'}>
                 <div className="relative">
                   <Input value={v.buyer_name ?? ''} onChange={(e) => { set({ buyer_name: e.target.value, buyer_family_id: null }); setFamQ(e.target.value); }} placeholder="Nom (ou client existant)" />
                   {!!fams.data?.length && famQ && (
@@ -176,8 +187,20 @@ function GiftCardDialog({ card, onClose, onSaved }: { card: GiftCard | null; onC
             <Field label="Message sur le bon (facultatif)"><Textarea rows={2} value={v.message ?? ''} onChange={(e) => set({ message: e.target.value })} placeholder="Joyeux Noël !" /></Field>
             <div className="grid grid-cols-3 gap-3">
               <Field label="Valable jusqu’au" hint="Vide = sans limite"><Input type="date" value={v.expires_at ?? ''} onChange={(e) => set({ expires_at: e.target.value || null })} /></Field>
-              <Field label="Univers (photos proposées)"><Select value={design.universeId ?? ''} onChange={(e) => set({ design: { ...design, universeId: e.target.value || null } })}><option value="">—</option>{unis.data?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
+              <Field label="Univers (design et photos)"><Select value={design.universeId ?? ''} onChange={(e) => chooseUniverse(e.target.value || null)}><option value="">—</option>{unis.data?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
               <Field label="Couleur (thème)"><Select value={design.theme ?? ''} onChange={(e) => set({ design: { ...design, theme: e.target.value || null } })}><option value="">{design.universeId ? 'Celle de l’univers' : 'Doré (par défaut)'}</option>{Object.entries(PRESENT_THEMES).filter(([k]) => k).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+            </div>
+            <div className="rounded-xl border border-ink-700 p-3">
+              <div className="mb-2 flex flex-wrap items-center gap-3"><span className="text-[13px] font-medium">Design</span>
+                <Segmented value={design.layout ?? 'classique'} onChange={(l) => set({ design: { ...design, layout: l as GiftLayout } })} options={(Object.keys(GIFT_LAYOUTS) as GiftLayout[]).map((k) => ({ id: k, label: GIFT_LAYOUTS[k] }))} />
+                {design.universeId && <span className="text-[11.5px] text-mist-400">Retenu pour l’univers « {unis.data?.find((u) => u.id === design.universeId)?.name} » à l’enregistrement.</span>}</div>
+              {design.layout === 'noir' && (
+                <div className="grid grid-cols-4 gap-2">
+                  <Field label="Surtitre"><Input value={design.overline ?? ''} placeholder={tx.overline} onChange={(e) => set({ design: { ...design, overline: e.target.value || null } })} /></Field>
+                  <Field label="Grand titre"><Input value={design.title ?? ''} placeholder={tx.title} onChange={(e) => set({ design: { ...design, title: e.target.value || null } })} /></Field>
+                  <Field label="Italique"><Input value={design.script ?? ''} placeholder={tx.script} onChange={(e) => set({ design: { ...design, script: e.target.value || null } })} /></Field>
+                  <Field label="Bandeau doré"><Input value={design.badge ?? ''} placeholder="+ 1 impression offerte" onChange={(e) => set({ design: { ...design, badge: e.target.value || null } })} /></Field>
+                </div>)}
             </div>
             <CoverPicker className="" title="Photo du bon" hint="Vide : la couleur du thème avec votre nom." universeId={design.universeId ?? null} value={design.mediaId ?? null} onChange={(m) => set({ design: { ...design, mediaId: m } })} />
             <Field label="Notes internes (non imprimées)"><Input value={v.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>

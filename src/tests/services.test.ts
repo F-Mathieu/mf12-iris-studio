@@ -2562,3 +2562,29 @@ describe('commandes : filtre postproduction, relance du solde', () => {
     expect(txt).not.toMatch(/\{etat\}|\{rib\}|arrivées/);
   });
 });
+
+describe('bons cadeaux offerts et design par univers', () => {
+  it('offert : sans paiement ni recette ; design « Noir & or » retenu pour l’univers ; PDF', async () => {
+    const G = await import('../services/giftCards');
+    const { listUniverses } = await import('../services/universes');
+    const { setSetting } = await import('../services/base');
+    await setSetting('website', 'https://mf1-2.fr'); await setSetting('contact_phone', '06 00 00 00 00');
+    const [u] = await listUniverses();
+    const id = await G.saveGiftCard({ kind: 'prestation', label: 'Séance iris', amount_cents: 15000, price_cents: 9999, sold_at: '2026-12-14', method: G.GIFT_OFFERED, expires_at: '2027-12-31',
+      design: { universeId: u.id, layout: 'noir', badge: '+ 1 impression offerte' } });
+    const g = (await G.getGiftCard(id))!;
+    expect(g).toMatchObject({ price_cents: 0, method: 'offert', balance_cents: 15000 });
+    expect(await G.giftReceipts('2026-01-01', '2026-12-31')).toEqual([]);
+    expect(await G.universeDesign(u.id)).toMatchObject({ layout: 'noir', badge: '+ 1 impression offerte' });
+    const { pdf } = await G.giftCardPdfOf(id);
+    const text = (await pdfText(pdf)).replace(/\s+/g, '');
+    expect(text).toContain('BONCADEAU');
+    expect(text).toContain('IMPRESSIONOFFERTE');
+    expect(text).toContain('31décembre2027');
+    expect(text).toContain('mf1-2.fr');
+    expect(text).not.toMatch(/99,99/);
+    const { shortGiftNumber } = await import('../lib/giftCardNoir');
+    expect(shortGiftNumber('BC2026-0001')).toBe('001/2026');
+    await expect(G.saveGiftCard({ kind: 'montant', amount_cents: 5000, sold_at: '2026-12-14', method: 'bitcoin' as never })).rejects.toThrow();
+  });
+});
