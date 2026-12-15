@@ -16,10 +16,11 @@ export type GiftLayout = 'classique' | 'noir';
 export const GIFT_LAYOUTS: Record<GiftLayout, string> = { classique: 'Classique (clair)', noir: 'Noir & or' };
 export interface GiftDesign { theme?: string | null; mediaId?: string | null; universeId?: string | null; showValue?: boolean;
   layout?: GiftLayout | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null;
-  /** photo in its frame: size in % (50–200, 100 = fills the frame), offset in % (−100…100) */ photoSize?: number | null; photoX?: number | null; photoY?: number | null }
+  /** photo in its frame: size in % (50–200, 100 = fills the frame), offset in % (−100…100) */ photoSize?: number | null; photoX?: number | null; photoY?: number | null;
+  /** quarter turns of the photo, clockwise: 0, 90, 180, 270 */ photoRotate?: number | null }
 /** « Offert » : bon offert par la photographe, sans paiement ni recette. */
 /** Photo of one card (photo + framing), when several cards are created with different photos. */
-export type GiftPhoto = Pick<GiftDesign, 'mediaId' | 'photoSize' | 'photoX' | 'photoY'>;
+export type GiftPhoto = Pick<GiftDesign, 'mediaId' | 'photoSize' | 'photoX' | 'photoY' | 'photoRotate'>;
 export const GIFT_OFFERED = 'offert' as const;
 export type GiftMethod = PaymentMethod | typeof GIFT_OFFERED;
 export const giftMethodLabel = (m: string) => (m === GIFT_OFFERED ? 'Offert' : PAYMENT_METHODS[m as PaymentMethod] ?? m);
@@ -189,7 +190,7 @@ async function renderGift(g: GiftFields): Promise<Uint8Array> {
   const from = clean(g.buyer_name) ?? (fam ? [fam.contact_first_name, fam.name].filter(Boolean).join(' ') : null);
   const size = Math.max(50, Math.min(200, d.photoSize ?? 100));
   // 100–200 %: the photo fills its frame (zoom + framing); below 100 %: the whole photo, never cropped, smaller and movable
-  const frame = { zoom: size / 100, x: (d.photoX ?? 0) / 100, y: (d.photoY ?? 0) / 100 };
+  const frame = { zoom: size / 100, x: (d.photoX ?? 0) / 100, y: (d.photoY ?? 0) / 100, rotate: d.photoRotate ?? 0 };
   const whole = size < 100 ? { scale: size / 100 / 0.95, x: frame.x, y: frame.y } : null;
   const uName = d.universeId ? (await one<{ name: string }>('SELECT name FROM universes WHERE id=?', [d.universeId]))?.name ?? null : null;
   if (d.layout === 'noir') {
@@ -197,11 +198,11 @@ async function renderGift(g: GiftFields): Promise<Uint8Array> {
     const { refreshDocTheme } = await import('./docTheme');
     await refreshDocTheme().catch(() => undefined);
     return giftCardNoirPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary),
-      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, whole ? 0 : 104 / 136, 1800, 0.86, whole ? {} : frame) : null, photoWhole: whole, universe: uName,
+      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, whole ? 0 : 104 / 136, 1800, 0.86, whole ? { rotate: frame.rotate } : frame) : null, photoWhole: whole, universe: uName,
       overline: clean(d.overline), title: clean(d.title), script: clean(d.script), badge: clean(d.badge), showValue: d.showValue });
   }
   return giftCardPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary), from,
-    message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, whole ? 0 : 92 / 148, 1400, 0.84, whole ? {} : frame) : null, photoWhole: whole, theme: d.theme || uTheme || null, showValue: d.showValue,
+    message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, whole ? 0 : 92 / 148, 1400, 0.84, whole ? { rotate: frame.rotate } : frame) : null, photoWhole: whole, theme: d.theme || uTheme || null, showValue: d.showValue,
     conditions: (await getSettings()).gift_card_conditions?.trim() || null });
 }
 

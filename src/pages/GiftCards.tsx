@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Ban, Copy, FileDown, Gift, Mail, Pencil, Plus } from 'lucide-react';
+import { Ban, Copy, FileDown, Gift, Mail, Pencil, Plus, RotateCcw, RotateCw } from 'lucide-react';
 import { Badge, Button, IconButton, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Stat, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { CoverPicker } from '../components/CoverPicker';
 import { PdfPageCanvas } from '../components/PdfViewer';
@@ -148,7 +148,7 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
   const cur = Math.min(pi, n - 1);
   const ph: GiftPhoto = perCard ? photos![cur] ?? {} : design;
   const setPh = (p: GiftPhoto) => perCard ? setPhotos(Array.from({ length: n }, (_, i) => (i === cur ? { ...ph, ...p } : photos![i] ?? {}))) : set({ design: { ...design, ...p } });
-  const pick = (d: GiftDesign): GiftPhoto => ({ mediaId: d.mediaId ?? null, photoSize: d.photoSize ?? null, photoX: d.photoX ?? null, photoY: d.photoY ?? null });
+  const pick = (d: GiftDesign): GiftPhoto => ({ mediaId: d.mediaId ?? null, photoSize: d.photoSize ?? null, photoX: d.photoX ?? null, photoY: d.photoY ?? null, photoRotate: d.photoRotate ?? null });
   const shown = v && perCard ? { ...v, design: { ...design, ...ph } } : v;
   const chooseUniverse = async (id: string | null) => {
     const base = { ...design, universeId: id };
@@ -239,9 +239,15 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
                     <input type="range" min={min} max={max} step={5} value={ph[k] ?? def} className="w-full accent-[rgb(212,175,105)]"
                       onChange={(e) => setPh({ [k]: Number(e.target.value) === def ? null : Number(e.target.value) })} />
                   </label>))}
+                <div className="col-span-3 flex items-center gap-2">
+                  <span className="text-mist-300">Pivoter</span>
+                  <Button size="sm" variant="subtle" icon={<RotateCcw className="size-3.5" />} title="Pivoter d’un quart de tour à gauche" onClick={() => setPh({ photoRotate: ((ph.photoRotate ?? 0) + 270) % 360 || null })}>À gauche</Button>
+                  <Button size="sm" variant="subtle" icon={<RotateCw className="size-3.5" />} title="Pivoter d’un quart de tour à droite" onClick={() => setPh({ photoRotate: ((ph.photoRotate ?? 0) + 90) % 360 || null })}>À droite</Button>
+                  <span className="tabular text-mist-400">{ph.photoRotate ?? 0}°</span>
+                </div>
                 <div className="col-span-3 flex items-center justify-between text-[11.5px] text-mist-400">
                   <span>100 % : la photo remplit son cadre. Moins de 100 % : la photo entière, jamais coupée, plus petite (les curseurs la placent). Plus de 100 % : zoom (les curseurs déplacent le cadrage).</span>
-                  {(ph.photoSize != null || ph.photoX != null || ph.photoY != null) && <button className="text-gold-300 hover:text-gold-200" onClick={() => setPh({ photoSize: null, photoX: null, photoY: null })}>Réinitialiser</button>}
+                  {(ph.photoSize != null || ph.photoX != null || ph.photoY != null || ph.photoRotate != null) && <button className="text-gold-300 hover:text-gold-200" onClick={() => setPh({ photoSize: null, photoX: null, photoY: null, photoRotate: null })}>Réinitialiser</button>}
                 </div>
               </div>)}
             <Field label="Notes internes (non imprimées)"><Input value={v.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>

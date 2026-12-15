@@ -28,11 +28,21 @@ export const mimeOf = (name: string) =>
  * Prepares an image (data URL) for a PDF: centre crop to `aspect` (w/h) and resize to `max` px, JPEG.
  * Outside a browser (tests) the image is returned unchanged.
  */
-export async function cropForPdf(src: string, aspect: number, max: number, quality = 0.84, frame: { zoom?: number; x?: number; y?: number } = {}): Promise<string> {
+export async function cropForPdf(src: string, aspect: number, max: number, quality = 0.84, frame: { zoom?: number; x?: number; y?: number; rotate?: number } = {}): Promise<string> {
   if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') return src;
   try {
-    const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    const raw = await createImageBitmap(await (await fetch(src)).blob());
     try {
+      // quarter turns (clockwise) applied before cropping
+      const turn = ((Math.round((frame.rotate ?? 0) / 90) % 4) + 4) % 4;
+      let bmp: HTMLCanvasElement | ImageBitmap = raw;
+      if (turn) {
+        const r = document.createElement('canvas');
+        r.width = turn % 2 ? raw.height : raw.width; r.height = turn % 2 ? raw.width : raw.height;
+        const rc = r.getContext('2d')!;
+        rc.translate(r.width / 2, r.height / 2); rc.rotate((turn * Math.PI) / 2); rc.drawImage(raw, -raw.width / 2, -raw.height / 2);
+        bmp = r;
+      }
       let sw = bmp.width, sh = bmp.height;
       if (aspect > 0) { if (sw / sh > aspect) sw = Math.round(sh * aspect); else sh = Math.round(sw / aspect); } // aspect 0: whole image
       // zoom (≥ 1) narrows the crop; x / y (−1…1) move it inside the image
@@ -47,6 +57,6 @@ export async function cropForPdf(src: string, aspect: number, max: number, quali
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(bmp, ox, oy, sw, sh, 0, 0, c.width, c.height);
       return c.toDataURL('image/jpeg', quality);
-    } finally { bmp.close(); }
+    } finally { raw.close(); }
   } catch { return src; }
 }
