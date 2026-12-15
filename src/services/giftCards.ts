@@ -18,6 +18,8 @@ export interface GiftDesign { theme?: string | null; mediaId?: string | null; un
   layout?: GiftLayout | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null;
   /** photo in its frame: size in % (50–200, 100 = fills the frame), offset in % (−100…100) */ photoSize?: number | null; photoX?: number | null; photoY?: number | null }
 /** « Offert » : bon offert par la photographe, sans paiement ni recette. */
+/** Photo of one card (photo + framing), when several cards are created with different photos. */
+export type GiftPhoto = Pick<GiftDesign, 'mediaId' | 'photoSize' | 'photoX' | 'photoY'>;
 export const GIFT_OFFERED = 'offert' as const;
 export type GiftMethod = PaymentMethod | typeof GIFT_OFFERED;
 export const giftMethodLabel = (m: string) => (m === GIFT_OFFERED ? 'Offert' : PAYMENT_METHODS[m as PaymentMethod] ?? m);
@@ -87,8 +89,9 @@ export const giftDuplicateOf = (g: GiftCard, today = nowIso().slice(0, 10)): Gif
 };
 
 /** Sells a card (new) or edits it. The amounts, date and method of sale are locked once the card has been used.
- *  New card: `count` identical cards are created with consecutive numbers (one sale / gift each); returns the first id. */
-export async function saveGiftCard(g: GiftInput, count = 1): Promise<string> {
+ *  New card: `count` identical cards are created with consecutive numbers (one sale / gift each), `photos[i]` giving card i its own photo;
+ *  returns the first id. */
+export async function saveGiftCard(g: GiftInput, count = 1, photos?: GiftPhoto[] | null): Promise<string> {
   if (!g.id && (!Number.isInteger(count) || count < 1 || count > 50)) throw new Error('Nombre de bons invalide (1 à 50).');
   if (!Number.isInteger(g.amount_cents) || g.amount_cents <= 0) throw new Error('Valeur du bon invalide.');
   const offered = g.method === GIFT_OFFERED;
@@ -107,7 +110,7 @@ export async function saveGiftCard(g: GiftInput, count = 1): Promise<string> {
     const ids = Array.from({ length: count }, () => uid());
     const stmts = [];
     for (const [i, id] of ids.entries())
-      stmts.push(insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at, i), ...row, created_at: now }), auditStmt('gift_card', id, offered ? 'offert' : 'vente', { amount: g.amount_cents, price }));
+      stmts.push(insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at, i), ...row, design: photos?.[i] ? JSON.stringify({ ...g.design, ...photos[i] }) : row.design, created_at: now }), auditStmt('gift_card', id, offered ? 'offert' : 'vente', { amount: g.amount_cents, price }));
     await batch(stmts);
     await (await import('./loyalty')).checkLoyalty(row.buyer_family_id);
     return ids[0];

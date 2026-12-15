@@ -5,7 +5,7 @@ import { Badge, Button, IconButton, Card, CardHeader, DataTable, Empty, Field, I
 import { CoverPicker } from '../components/CoverPicker';
 import { PdfPageCanvas } from '../components/PdfViewer';
 import { cancelGiftCard, defaultExpiry, emailGiftCard, getGiftCard, giftCardPdfOf, giftCardPreview, giftCardUses, giftInputOf, giftDuplicateOf, giftMonths, GIFT_KIND, GIFT_STATUS, listGiftCards, saveGiftCard, GIFT_LAYOUTS, GIFT_OFFERED, giftMethodLabel, universeDesign,
-  type GiftCard, type GiftLayout, type GiftInput, type GiftStatus } from '../services/giftCards';
+  type GiftCard, type GiftLayout, type GiftPhoto, type GiftInput, type GiftStatus, type GiftDesign } from '../services/giftCards';
 import { PAYMENT_METHODS, type PaymentMethod } from '../services/orders';
 import { searchFamilies } from '../services/families';
 import { listUniverses } from '../services/universes';
@@ -133,6 +133,8 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
   const [f, setF] = useState<GiftInput | null>(null);
   const [famQ, setFamQ] = useState('');
   const [count, setCount] = useState('1');
+  const [photos, setPhotos] = useState<GiftPhoto[] | null>(null); // null = same photo on every card
+  const [pi, setPi] = useState(0);
   const [preview, setPreview] = useState<Uint8Array | null>(null);
   const v = f ?? init.data ?? null;
   const unis = useAsync(() => listUniverses(), []);
@@ -141,6 +143,13 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
   const set = (p: Partial<GiftInput>) => setF({ ...v!, ...p });
   const design = v?.design ?? {};
   const offered = v?.method === GIFT_OFFERED;
+  const n = card ? 1 : Math.max(1, Math.min(50, Math.round(Number(count) || 1)));
+  const perCard = !!photos && n > 1;
+  const cur = Math.min(pi, n - 1);
+  const ph: GiftPhoto = perCard ? photos![cur] ?? {} : design;
+  const setPh = (p: GiftPhoto) => perCard ? setPhotos(Array.from({ length: n }, (_, i) => (i === cur ? { ...ph, ...p } : photos![i] ?? {}))) : set({ design: { ...design, ...p } });
+  const pick = (d: GiftDesign): GiftPhoto => ({ mediaId: d.mediaId ?? null, photoSize: d.photoSize ?? null, photoX: d.photoX ?? null, photoY: d.photoY ?? null });
+  const shown = v && perCard ? { ...v, design: { ...design, ...ph } } : v;
   const chooseUniverse = async (id: string | null) => {
     const base = { ...design, universeId: id };
     // a new card takes the design last used for this universe (layout, texts, colour); the photo stays to choose
@@ -153,12 +162,11 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
     if (!v) return;
     let on = true;
     const t = setTimeout(async () => {
-      try { const pdf = await giftCardPreview(v, card?.number); if (on) setPreview(pdf); } catch { /* incomplete form */ }
+      try { const pdf = await giftCardPreview(shown!, card?.number); if (on) setPreview(pdf); } catch { /* incomplete form */ }
     }, 400);
     return () => { on = false; clearTimeout(t); };
-  }, [JSON.stringify(v)]);
-  const n = card ? 1 : Math.max(1, Math.min(50, Math.round(Number(count) || 1)));
-  const save = () => act(() => saveGiftCard(v!, n), card ? 'Bon cadeau modifié' : n > 1 ? `${n} bons cadeaux enregistrés (numéros qui se suivent)` : offered ? 'Bon cadeau offert enregistré (sans recette)' : 'Bon cadeau enregistré (recette du jour de vente)').then((id) => id && onSaved(id, !card, n));
+  }, [JSON.stringify(shown)]);
+  const save = () => act(() => saveGiftCard(v!, n, perCard ? Array.from({ length: n }, (_, i) => photos![i] ?? {}) : null), card ? 'Bon cadeau modifié' : n > 1 ? `${n} bons cadeaux enregistrés (numéros qui se suivent)` : offered ? 'Bon cadeau offert enregistré (sans recette)' : 'Bon cadeau enregistré (recette du jour de vente)').then((id) => id && onSaved(id, !card, n));
   return (
     <Modal open onClose={onClose} size="xl" title={card ? `Modifier le bon ${card.number}` : copyOf ? `Dupliquer le bon ${copyOf.number}` : offered ? 'Offrir un bon cadeau' : 'Vendre un bon cadeau'}
       subtitle={card ? (used ? 'Déjà utilisé : la valeur, le prix et la vente ne peuvent plus changer.' : undefined) : offered ? 'Bon offert par vous : aucun paiement, rien au livre des recettes.' : 'Le prix payé est inscrit au livre des recettes à la date de vente.'}
@@ -213,24 +221,33 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
                   <Field label="Bandeau doré"><Input value={design.badge ?? ''} placeholder="+ 1 impression offerte" onChange={(e) => set({ design: { ...design, badge: e.target.value || null } })} /></Field>
                 </div>)}
             </div>
-            <CoverPicker className="" title="Photo du bon" hint="Vide : la couleur du thème avec votre nom." universeId={design.universeId ?? null} value={design.mediaId ?? null} onChange={(m) => set({ design: { ...design, mediaId: m } })} />
-            {design.mediaId && (
+            {n > 1 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ink-700 p-3">
+                <Segmented value={perCard ? 'each' : 'same'} onChange={(x) => { setPhotos(x === 'each' ? Array.from({ length: n }, () => pick(design)) : null); setPi(0); }}
+                  options={[{ id: 'same', label: 'Même photo partout' }, { id: 'each', label: 'Une photo par bon' }]} />
+                {perCard && <div className="flex flex-wrap gap-1.5">{Array.from({ length: n }, (_, i) => (
+                  <Button key={i} size="sm" variant={i === cur ? 'gold' : 'subtle'} title={photos![i]?.mediaId ? 'Photo choisie' : 'Sans photo'} onClick={() => setPi(i)}>
+                    Bon {i + 1}{photos![i]?.mediaId ? ' ✓' : ''}</Button>))}</div>}
+                {perCard && <span className="text-[11.5px] text-mist-400">Choisissez la photo (et son cadrage) de chaque bon ; l’aperçu montre le bon sélectionné.</span>}
+              </div>)}
+            <CoverPicker className="" title={perCard ? `Photo du bon ${cur + 1}` : 'Photo du bon'} hint="Vide : la couleur du thème avec votre nom." universeId={design.universeId ?? null} value={ph.mediaId ?? null} onChange={(m) => setPh({ mediaId: m })} />
+            {ph.mediaId && (
               <div className="grid grid-cols-3 gap-3 rounded-xl border border-ink-700 p-3 text-[12.5px]">
                 {([['photoSize', 'Taille de la photo', 50, 200, 100, '%'], ['photoX', 'Gauche ↔ droite', -100, 100, 0, ''], ['photoY', 'Haut ↕ bas', -100, 100, 0, '']] as const).map(([k, l, min, max, def, unit]) => (
                   <label key={k} className="block">
-                    <div className="mb-1 flex justify-between text-mist-300"><span>{l}</span><span className="tabular text-mist-400">{design[k] ?? def}{unit}</span></div>
-                    <input type="range" min={min} max={max} step={5} value={design[k] ?? def} className="w-full accent-[rgb(212,175,105)]"
-                      onChange={(e) => set({ design: { ...design, [k]: Number(e.target.value) === def ? null : Number(e.target.value) } })} />
+                    <div className="mb-1 flex justify-between text-mist-300"><span>{l}</span><span className="tabular text-mist-400">{ph[k] ?? def}{unit}</span></div>
+                    <input type="range" min={min} max={max} step={5} value={ph[k] ?? def} className="w-full accent-[rgb(212,175,105)]"
+                      onChange={(e) => setPh({ [k]: Number(e.target.value) === def ? null : Number(e.target.value) })} />
                   </label>))}
                 <div className="col-span-3 flex items-center justify-between text-[11.5px] text-mist-400">
                   <span>Moins de 100 % : la photo rétrécit dans son cadre (design Noir & or). Plus de 100 % : zoom ; les curseurs déplacent alors le cadrage.</span>
-                  {(design.photoSize != null || design.photoX != null || design.photoY != null) && <button className="text-gold-300 hover:text-gold-200" onClick={() => set({ design: { ...design, photoSize: null, photoX: null, photoY: null } })}>Réinitialiser</button>}
+                  {(ph.photoSize != null || ph.photoX != null || ph.photoY != null) && <button className="text-gold-300 hover:text-gold-200" onClick={() => setPh({ photoSize: null, photoX: null, photoY: null })}>Réinitialiser</button>}
                 </div>
               </div>)}
             <Field label="Notes internes (non imprimées)"><Input value={v.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
           </div>
-          <div>
-            <div className="mb-2 text-[13px] font-medium">Aperçu</div>
+          <div className="sticky top-0 self-start">
+            <div className="mb-2 text-[13px] font-medium">Aperçu{perCard ? ` — bon ${cur + 1}` : ''}</div>
             {preview ? <PdfPageCanvas bytes={preview} />
               : <div className="flex aspect-[210/148] items-center justify-center rounded-lg border border-ink-700 text-[12px] text-mist-400">Aperçu…</div>}
             <div className="mt-2 text-[11.5px] text-mist-400">Format A5 paysage, prêt à imprimer. Le prix payé n’apparaît jamais sur le bon.</div>

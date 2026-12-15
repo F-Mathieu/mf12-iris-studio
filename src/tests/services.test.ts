@@ -2603,5 +2603,9 @@ describe('bons cadeaux offerts et design par univers', () => {
     expect(made[0].id).toBe(first);
     expect(made.map((x) => n(x.number))).toEqual([n(g.number) + 1, n(g.number) + 2, n(g.number) + 3]);
     expect(new Set(made.map((x) => x.design))).toEqual(new Set([g.design]));
+    const f2 = await G.saveGiftCard(copy, 2, [{ mediaId: 'm1', photoSize: 80 }, { mediaId: 'm2' }]);
+    const two = (await G.listGiftCards('2026-12-16')).filter((x) => x.label === 'Séance Iris Famille').sort((x, y) => x.number.localeCompare(y.number)).slice(-2);
+    expect(two[0].id).toBe(f2);
+    expect(two.map((x) => G.parseDesign(x.design))).toEqual([{ layout: 'noir', mediaId: 'm1', photoSize: 80 }, { layout: 'noir', mediaId: 'm2' }]);
   });
 });
