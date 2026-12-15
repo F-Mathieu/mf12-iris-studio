@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Ban, FileDown, Gift, Mail, Pencil, Plus } from 'lucide-react';
+import { Ban, Copy, FileDown, Gift, Mail, Pencil, Plus } from 'lucide-react';
 import { Badge, Button, IconButton, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Stat, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { CoverPicker } from '../components/CoverPicker';
 import { PdfPageCanvas } from '../components/PdfViewer';
-import { cancelGiftCard, defaultExpiry, emailGiftCard, getGiftCard, giftCardPdfOf, giftCardPreview, giftCardUses, giftInputOf, giftMonths, GIFT_KIND, GIFT_STATUS, listGiftCards, saveGiftCard, GIFT_LAYOUTS, GIFT_OFFERED, giftMethodLabel, universeDesign,
+import { cancelGiftCard, defaultExpiry, emailGiftCard, getGiftCard, giftCardPdfOf, giftCardPreview, giftCardUses, giftInputOf, giftDuplicateOf, giftMonths, GIFT_KIND, GIFT_STATUS, listGiftCards, saveGiftCard, GIFT_LAYOUTS, GIFT_OFFERED, giftMethodLabel, universeDesign,
   type GiftCard, type GiftLayout, type GiftInput, type GiftStatus } from '../services/giftCards';
 import { PAYMENT_METHODS, type PaymentMethod } from '../services/orders';
 import { searchFamilies } from '../services/families';
@@ -27,7 +27,7 @@ export default function GiftCards() {
   const confirm = useConfirm();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'' | GiftStatus>('');
-  const [edit, setEdit] = useState<GiftCard | 'new' | 'offer' | null>(null);
+  const [edit, setEdit] = useState<GiftCard | 'new' | 'offer' | { copyOf: GiftCard } | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const rows = useMemo(() => (list.data ?? []).filter((g) => (!status || g.status === status)
     && (!q.trim() || [g.number, g.buyer_name, g.beneficiary, g.label, g.buyer_email].some((v) => v?.toLowerCase().includes(q.trim().toLowerCase())))), [list.data, q, status]);
@@ -62,35 +62,42 @@ export default function GiftCards() {
             { key: 'n', header: 'N°', sort: (g) => g.number, cell: (g) => <span className="whitespace-nowrap font-mono text-[12.5px]">{g.number}</span> },
             { key: 'd', header: 'Date', sort: (g) => g.sold_at, cell: (g) => <span className="whitespace-nowrap">{fmtDate(g.sold_at)}{g.method === GIFT_OFFERED && <Badge tone="gold" className="ml-1.5">Offert</Badge>}</span> },
             { key: 'b', header: 'Acheteur → bénéficiaire', cell: (g) => <div className="text-[13px]">{g.buyer_name ?? (g.method === GIFT_OFFERED ? 'Offert' : '—')}<span className="text-mist-400"> → {g.beneficiary ?? '—'}</span></div> },
-            { key: 'k', header: 'Bon', cell: (g) => <div className="max-w-[220px] truncate" title={g.label ?? ''}>{g.kind === 'prestation' ? g.label : GIFT_KIND.montant}</div> },
+            { key: 'k', header: 'Bon', cell: (g) => <div className="max-w-[180px] truncate" title={g.label ?? ''}>{g.kind === 'prestation' ? g.label : GIFT_KIND.montant}</div> },
             { key: 'v', header: 'Valeur', align: 'right', sort: (g) => g.amount_cents, cell: (g) => <span className="whitespace-nowrap">{eur(g.amount_cents)}</span> },
             { key: 's', header: 'Solde', align: 'right', sort: (g) => g.balance_cents, cell: (g) => <span className={cx('whitespace-nowrap', g.balance_cents ? 'font-medium' : 'text-mist-500')}>{eur(g.balance_cents)}</span> },
-            { key: 'e', header: 'Valable jusqu’au', sort: (g) => g.expires_at ?? '9', cell: (g) => (g.expires_at ? fmtDate(g.expires_at) : 'Sans limite') },
+            { key: 'e', header: 'Validité', sort: (g) => g.expires_at ?? '9', cell: (g) => (g.expires_at ? fmtDate(g.expires_at) : 'Sans limite') },
             { key: 'st', header: 'Statut', sort: (g) => g.status, cell: (g) => <GiftBadge s={g.status} /> },
             { key: 'a', header: '', align: 'right', cell: (g) => (
-              <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                <Button size="sm" variant="subtle" icon={<FileDown className="size-3.5" />} onClick={() => pdf(g.id)}>PDF</Button>
-                <IconButton title="Envoyer le bon à l’acheteur par e-mail" onClick={() => mail(g.id)}><Mail className="size-4" /></IconButton>
+              <div className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
                 {g.status !== 'annule' && <IconButton title="Modifier" onClick={() => setEdit(g)}><Pencil className="size-4" /></IconButton>}
-                {g.status !== 'annule' && !g.uses && <IconButton title="Annuler le bon" onClick={() => cancel(g)}><Ban className="size-4" /></IconButton>}
+                <IconButton title="Dupliquer (nouveau numéro)" onClick={() => setEdit({ copyOf: g })}><Copy className="size-4" /></IconButton>
+                <IconButton title="Bon cadeau (PDF)" onClick={() => pdf(g.id)}><FileDown className="size-4" /></IconButton>
               </div>) },
           ]} />
         </Card>
       )}
       <GiftSettings />
-      {edit && <GiftCardDialog card={edit === 'new' || edit === 'offer' ? null : edit} offer={edit === 'offer'} onClose={() => setEdit(null)} onSaved={(id, isNew) => { setEdit(null); list.reload(); if (isNew) setDetail(id); }} />}
-      {detail && <GiftDetail id={detail} onClose={() => setDetail(null)} onPdf={pdf} onMail={mail} />}
+      {edit && <GiftCardDialog card={edit === 'new' || edit === 'offer' || 'copyOf' in edit ? null : edit} copyOf={typeof edit === 'object' && 'copyOf' in edit ? edit.copyOf : undefined} offer={edit === 'offer'}
+        onClose={() => setEdit(null)} onSaved={(id, isNew, count) => { setEdit(null); list.reload(); if (isNew && count === 1) setDetail(id); }} />}
+      {detail && <GiftDetail id={detail} onClose={() => setDetail(null)} onPdf={pdf} onMail={mail}
+        onEdit={(g) => { setDetail(null); setEdit(g); }} onCopy={(g) => { setDetail(null); setEdit({ copyOf: g }); }} onCancel={(g) => { setDetail(null); cancel(g); }} />}
     </>
   );
 }
 
-function GiftDetail({ id, onClose, onPdf, onMail }: { id: string; onClose: () => void; onPdf: (id: string) => void; onMail: (id: string) => void }) {
+function GiftDetail({ id, onClose, onPdf, onMail, onEdit, onCopy, onCancel }: { id: string; onClose: () => void; onPdf: (id: string) => void; onMail: (id: string) => void;
+  onEdit: (g: GiftCard) => void; onCopy: (g: GiftCard) => void; onCancel: (g: GiftCard) => void }) {
   const nav = useNavigate();
   const d = useAsync(async () => ({ g: await getGiftCard(id), uses: await giftCardUses(id) }), [id]);
   const g = d.data?.g;
   return (
-    <Modal open onClose={onClose} title={g ? `Bon cadeau ${g.number}` : 'Bon cadeau'} subtitle={g ? `${g.kind === 'prestation' ? g.label : `Montant de ${eur(g.amount_cents)}`} · ${g.method === GIFT_OFFERED ? `offert le ${fmtDate(g.sold_at)}` : `vendu le ${fmtDate(g.sold_at)} (${giftMethodLabel(g.method)}, ${eur(g.price_cents)})`}` : undefined}
-      footer={g && <><Button variant="ghost" icon={<Mail className="size-4" />} onClick={() => onMail(g.id)}>E-mail à l’acheteur</Button><div className="flex-1" /><Button icon={<FileDown className="size-4" />} onClick={() => onPdf(g.id)}>Bon cadeau (PDF)</Button></>}>
+    <Modal open size="lg" onClose={onClose} title={g ? `Bon cadeau ${g.number}` : 'Bon cadeau'} subtitle={g ? `${g.kind === 'prestation' ? g.label : `Montant de ${eur(g.amount_cents)}`} · ${g.method === GIFT_OFFERED ? `offert le ${fmtDate(g.sold_at)}` : `vendu le ${fmtDate(g.sold_at)} (${giftMethodLabel(g.method)}, ${eur(g.price_cents)})`}` : undefined}
+      footer={g && <>
+        {g.status !== 'annule' && !g.uses && <Button variant="ghost" icon={<Ban className="size-4" />} onClick={() => onCancel(g)}>Annuler le bon</Button>}
+        <Button variant="ghost" icon={<Mail className="size-4" />} title="Envoyer le bon à l’acheteur par e-mail" onClick={() => onMail(g.id)}>E-mail</Button><div className="flex-1" />
+        <Button variant="subtle" icon={<Copy className="size-4" />} onClick={() => onCopy(g)}>Dupliquer</Button>
+        {g.status !== 'annule' && <Button variant="subtle" icon={<Pencil className="size-4" />} onClick={() => onEdit(g)}>Modifier</Button>}
+        <Button icon={<FileDown className="size-4" />} onClick={() => onPdf(g.id)}>Bon cadeau (PDF)</Button></>}>
       {!g ? <Loading /> : (
         <div className="space-y-4 text-[13px]">
           <div className="grid grid-cols-3 gap-3">
@@ -117,14 +124,15 @@ function GiftDetail({ id, onClose, onPdf, onMail }: { id: string; onClose: () =>
   );
 }
 
-function GiftCardDialog({ card, offer, onClose, onSaved }: { card: GiftCard | null; offer?: boolean; onClose: () => void; onSaved: (id: string, isNew: boolean) => void }) {
+function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftCard | null; copyOf?: GiftCard; offer?: boolean; onClose: () => void; onSaved: (id: string, isNew: boolean, count: number) => void }) {
   const init = useAsync(async () => {
     const months = await giftMonths();
     const today = todayIso();
-    return card ? giftInputOf(card) : ({ kind: offer ? 'prestation' : 'montant', amount_cents: 5000, price_cents: offer ? 0 : null, sold_at: today, method: offer ? GIFT_OFFERED : 'carte', expires_at: defaultExpiry(today, months), design: {} } as GiftInput);
-  }, [card?.id]);
+    return card ? giftInputOf(card) : copyOf ? giftDuplicateOf(copyOf, today) : ({ kind: offer ? 'prestation' : 'montant', amount_cents: 5000, price_cents: offer ? 0 : null, sold_at: today, method: offer ? GIFT_OFFERED : 'carte', expires_at: defaultExpiry(today, months), design: {} } as GiftInput);
+  }, [card?.id, copyOf?.id]);
   const [f, setF] = useState<GiftInput | null>(null);
   const [famQ, setFamQ] = useState('');
+  const [count, setCount] = useState('1');
   const [preview, setPreview] = useState<Uint8Array | null>(null);
   const v = f ?? init.data ?? null;
   const unis = useAsync(() => listUniverses(), []);
@@ -149,16 +157,19 @@ function GiftCardDialog({ card, offer, onClose, onSaved }: { card: GiftCard | nu
     }, 400);
     return () => { on = false; clearTimeout(t); };
   }, [JSON.stringify(v)]);
-  const save = () => act(() => saveGiftCard(v!), card ? 'Bon cadeau modifié' : offered ? 'Bon cadeau offert enregistré (sans recette)' : 'Bon cadeau enregistré (recette du jour de vente)').then((id) => id && onSaved(id, !card));
+  const n = card ? 1 : Math.max(1, Math.min(50, Math.round(Number(count) || 1)));
+  const save = () => act(() => saveGiftCard(v!, n), card ? 'Bon cadeau modifié' : n > 1 ? `${n} bons cadeaux enregistrés (numéros qui se suivent)` : offered ? 'Bon cadeau offert enregistré (sans recette)' : 'Bon cadeau enregistré (recette du jour de vente)').then((id) => id && onSaved(id, !card, n));
   return (
-    <Modal open onClose={onClose} size="xl" title={card ? `Modifier le bon ${card.number}` : offered ? 'Offrir un bon cadeau' : 'Vendre un bon cadeau'}
+    <Modal open onClose={onClose} size="xl" title={card ? `Modifier le bon ${card.number}` : copyOf ? `Dupliquer le bon ${copyOf.number}` : offered ? 'Offrir un bon cadeau' : 'Vendre un bon cadeau'}
       subtitle={card ? (used ? 'Déjà utilisé : la valeur, le prix et la vente ne peuvent plus changer.' : undefined) : offered ? 'Bon offert par vous : aucun paiement, rien au livre des recettes.' : 'Le prix payé est inscrit au livre des recettes à la date de vente.'}
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!v} onClick={save}>{card ? 'Enregistrer' : offered ? 'Enregistrer le bon offert' : 'Enregistrer la vente'}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!v} onClick={save}>{card ? 'Enregistrer' : n > 1 ? `Créer les ${n} bons` : offered ? 'Enregistrer le bon offert' : 'Enregistrer la vente'}</Button></>}>
       {!v ? <Loading /> : (
         <div className="grid grid-cols-[1fr_380px] gap-6">
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
               <Segmented value={v.kind} onChange={(k) => !used && set({ kind: k })} options={[{ id: 'montant', label: 'Montant' }, { id: 'prestation', label: 'Prestation' }]} />
+              {!card && <label className="ml-auto flex items-center gap-2 text-[13px] text-mist-300" title="Bons identiques, chacun avec son propre numéro (et sa propre vente)">Nombre de bons
+                <Input type="number" min={1} max={50} className="w-20" value={count} onChange={(e) => setCount(e.target.value)} onBlur={() => setCount(String(n))} /></label>}
               {v.kind === 'prestation' && <Toggle checked={!!design.showValue} onChange={(b) => set({ design: { ...design, showValue: b } })} label="Afficher la valeur sur le bon" />}
             </div>
             {v.kind === 'prestation' && <Field label="Prestation offerte"><Input value={v.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="Séance iris famille + 1 création" /></Field>}

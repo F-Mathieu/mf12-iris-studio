@@ -2587,4 +2587,21 @@ describe('bons cadeaux offerts et design par univers', () => {
     expect(shortGiftNumber('BC2026-0001')).toBe('001/2026');
     await expect(G.saveGiftCard({ kind: 'montant', amount_cents: 5000, sold_at: '2026-12-14', method: 'bitcoin' as never })).rejects.toThrow();
   });
+  it('dupliquer / plusieurs bons identiques : numéros qui se suivent, même contenu', async () => {
+    const G = await import('../services/giftCards');
+    const src = await G.saveGiftCard({ kind: 'prestation', label: 'Séance Iris Famille', amount_cents: 8000, sold_at: '2026-12-15', method: G.GIFT_OFFERED, expires_at: '2027-12-15', beneficiary: 'Léa', design: { layout: 'noir' } });
+    const g = (await G.getGiftCard(src))!;
+    const copy = G.giftDuplicateOf(g, '2026-12-16');
+    expect(copy).not.toHaveProperty('id');
+    expect(copy).toMatchObject({ label: 'Séance Iris Famille', amount_cents: 8000, sold_at: '2026-12-16', expires_at: '2027-12-15', design: { layout: 'noir' } });
+    await expect(G.saveGiftCard(copy, 0)).rejects.toThrow(/Nombre/);
+    const first = await G.saveGiftCard(copy, 3);
+    const all = await G.listGiftCards('2026-12-16');
+    const n = (x: string) => Number(x.slice(-4));
+    const made = all.filter((x) => x.label === 'Séance Iris Famille' && x.id !== src).sort((a, b) => a.number.localeCompare(b.number));
+    expect(made).toHaveLength(3);
+    expect(made[0].id).toBe(first);
+    expect(made.map((x) => n(x.number))).toEqual([n(g.number) + 1, n(g.number) + 2, n(g.number) + 3]);
+    expect(new Set(made.map((x) => x.design))).toEqual(new Set([g.design]));
+  });
 });

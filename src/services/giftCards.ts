@@ -62,10 +62,10 @@ export const giftCardUses = (id: string) => sel<{ id: string; order_id: string; 
   `SELECT p.id, p.order_id, o.number order_number, f.name family, p.paid_at, p.amount_cents FROM payments p JOIN orders o ON o.id=p.order_id JOIN families f ON f.id=o.family_id
    WHERE p.gift_card_id=? ORDER BY p.paid_at`, [id]);
 
-async function nextNumber(soldAt: string) {
+async function nextNumber(soldAt: string, offset = 0) {
   const prefix = `BC${year(soldAt)}-`;
   const last = await one<{ n: string }>("SELECT number n FROM gift_cards WHERE number LIKE ? ORDER BY number DESC LIMIT 1", [`${prefix}%`]);
-  return `${prefix}${String((last ? Number(last.n.slice(prefix.length)) : 0) + 1).padStart(4, '0')}`;
+  return `${prefix}${String((last ? Number(last.n.slice(prefix.length)) : 0) + 1 + offset).padStart(4, '0')}`;
 }
 
 export interface GiftInput {
@@ -80,8 +80,16 @@ export const giftInputOf = (g: GiftCard): GiftInput => ({ id: g.id, kind: g.kind
   buyer_name: g.buyer_name, buyer_email: g.buyer_email, buyer_phone: g.buyer_phone, beneficiary: g.beneficiary, message: g.message, sold_at: g.sold_at, method: g.method,
   expires_at: g.expires_at, design: parseDesign(g.design), notes: g.notes });
 
-/** Sells a card (new) or edits it. The amounts, date and method of sale are locked once the card has been used. */
-export async function saveGiftCard(g: GiftInput): Promise<string> {
+/** Form values for a copy of a card (new number, dated today ; same value, texts, design and validity). */
+export const giftDuplicateOf = (g: GiftCard, today = nowIso().slice(0, 10)): GiftInput => {
+  const { id: _id, ...rest } = giftInputOf(g);
+  return { ...rest, sold_at: today, expires_at: g.expires_at && g.expires_at >= today ? g.expires_at : null };
+};
+
+/** Sells a card (new) or edits it. The amounts, date and method of sale are locked once the card has been used.
+ *  New card: `count` identical cards are created with consecutive numbers (one sale / gift each); returns the first id. */
+export async function saveGiftCard(g: GiftInput, count = 1): Promise<string> {
+  if (!g.id && (!Number.isInteger(count) || count < 1 || count > 50)) throw new Error('Nombre de bons invalide (1 à 50).');
   if (!Number.isInteger(g.amount_cents) || g.amount_cents <= 0) throw new Error('Valeur du bon invalide.');
   const offered = g.method === GIFT_OFFERED;
   const price = offered ? 0 : g.price_cents ?? g.amount_cents;
@@ -96,10 +104,13 @@ export async function saveGiftCard(g: GiftInput): Promise<string> {
     sold_at: g.sold_at, method: g.method, expires_at: g.expires_at || null, design: g.design ? JSON.stringify(g.design) : null, notes: clean(g.notes), updated_at: now };
   if (g.design?.universeId) await rememberUniverseDesign(g.design);
   if (!g.id) {
-    const id = uid();
-    await batch([insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at), ...row, created_at: now }), auditStmt('gift_card', id, offered ? 'offert' : 'vente', { amount: g.amount_cents, price })]);
+    const ids = Array.from({ length: count }, () => uid());
+    const stmts = [];
+    for (const [i, id] of ids.entries())
+      stmts.push(insertStmt('gift_cards', { id, number: await nextNumber(g.sold_at, i), ...row, created_at: now }), auditStmt('gift_card', id, offered ? 'offert' : 'vente', { amount: g.amount_cents, price }));
+    await batch(stmts);
     await (await import('./loyalty')).checkLoyalty(row.buyer_family_id);
-    return id;
+    return ids[0];
   }
   const cur = await getGiftCard(g.id);
   if (!cur) throw new Error('Bon cadeau introuvable');
