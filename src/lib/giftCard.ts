@@ -12,7 +12,21 @@ export interface GiftCardPdf {
   brand: Brand; number: string; kind: 'montant' | 'prestation'; amount_cents: number; label: string | null;
   beneficiary: string | null; from: string | null; message: string | null; expires_at: string | null;
   /** Photo already cropped to 92:148 (JPEG data URL). */ photo?: string | null;
+  /** Photo shown whole (not cropped), smaller than its frame: scale 0.5–1, offsets −1…1 in the free space. */ photoWhole?: WholePhoto | null;
   theme?: string | null; showValue?: boolean; conditions?: string | null;
+}
+
+export interface WholePhoto { scale: number; x: number; y: number }
+/** Draws a whole photo (no crop) fitted inside a box, scaled and moved in the free space. Returns false if the image cannot be read. */
+export function placeWholePhoto(doc: jsPDF, src: string, bx: number, by: number, bw: number, bh: number, p: WholePhoto): boolean {
+  try {
+    const { width, height } = doc.getImageProperties(src);
+    const fit = Math.min(bw / width, bh / height) * Math.max(0.5, Math.min(1, p.scale));
+    const w = width * fit, h = height * fit;
+    const cl = (v: number) => Math.max(-1, Math.min(1, v));
+    doc.addImage(src, 'JPEG', bx + ((bw - w) / 2) * (1 + cl(p.x)), by + ((bh - h) / 2) * (1 + cl(p.y)), w, h, undefined, 'FAST');
+    return true;
+  } catch { return false; }
 }
 
 export const GIFT_CONDITIONS = 'À présenter lors de votre commande. Utilisable en une ou plusieurs fois, non remboursable, non échangeable contre des espèces.';
@@ -24,7 +38,8 @@ export function giftCardPdf(d: GiftCardPdf): Uint8Array {
   const t = (size: number, color: [number, number, number], style: 'normal' | 'bold' | 'italic' = 'normal') => { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); };
   // left: photo, or the accent colour with the brand
   let photo = false;
-  if (d.photo) { try { doc.addImage(d.photo, 'JPEG', 0, 0, PW, H, undefined, 'FAST'); photo = true; } catch { photo = false; } }
+  if (d.photo && d.photoWhole) { doc.setFillColor(...acc); doc.rect(0, 0, PW, H, 'F'); photo = placeWholePhoto(doc, d.photo, 6, 6, PW - 12, H - 12, d.photoWhole); }
+  else if (d.photo) { try { doc.addImage(d.photo, 'JPEG', 0, 0, PW, H, undefined, 'FAST'); photo = true; } catch { photo = false; } }
   if (!photo) {
     doc.setFillColor(...acc); doc.rect(0, 0, PW, H, 'F');
     doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.4); doc.rect(8, 8, PW - 16, H - 16);

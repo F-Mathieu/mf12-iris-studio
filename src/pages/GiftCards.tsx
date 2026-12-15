@@ -240,7 +240,7 @@ function GiftCardDialog({ card, copyOf, offer, onClose, onSaved }: { card: GiftC
                       onChange={(e) => setPh({ [k]: Number(e.target.value) === def ? null : Number(e.target.value) })} />
                   </label>))}
                 <div className="col-span-3 flex items-center justify-between text-[11.5px] text-mist-400">
-                  <span>Moins de 100 % : la photo rétrécit dans son cadre (design Noir & or). Plus de 100 % : zoom ; les curseurs déplacent alors le cadrage.</span>
+                  <span>100 % : la photo remplit son cadre. Moins de 100 % : la photo entière, jamais coupée, plus petite (les curseurs la placent). Plus de 100 % : zoom (les curseurs déplacent le cadrage).</span>
                   {(ph.photoSize != null || ph.photoX != null || ph.photoY != null) && <button className="text-gold-300 hover:text-gold-200" onClick={() => setPh({ photoSize: null, photoX: null, photoY: null })}>Réinitialiser</button>}
                 </div>
               </div>)}

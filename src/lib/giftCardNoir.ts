@@ -8,6 +8,7 @@ import { eur } from './money';
 import { fmtDate } from './format';
 import { out, type Brand } from './pdf';
 import { DISPLAY, logo, SANS, useFonts } from './pdfTheme';
+import { placeWholePhoto, type WholePhoto } from './giftCard';
 
 type RGB = [number, number, number];
 const GOLD: RGB = [205, 170, 110], FRAME: RGB = [110, 92, 64], WHITE: RGB = [245, 240, 232], GREYT: RGB = [170, 165, 158];
@@ -17,7 +18,7 @@ export interface GiftCardNoir {
   brand: Brand; number: string; kind: 'montant' | 'prestation'; amount_cents: number; label: string | null;
   beneficiary: string | null; message: string | null; expires_at: string | null;
   /** Photo already cropped to 104:136 (JPEG data URL). */ photo?: string | null;
-  /** < 1: photo smaller than its frame, centred */ photoScale?: number;
+  /** Photo shown whole (not cropped) inside its frame. */ photoWhole?: WholePhoto | null;
   universe?: string | null; overline?: string | null; title?: string | null; script?: string | null; badge?: string | null; showValue?: boolean;
 }
 
@@ -41,8 +42,8 @@ export function giftCardNoirPdf(d: GiftCardNoir): Uint8Array {
   doc.setFillColor(0, 0, 0); doc.rect(0, 0, W, H, 'F');
   // photo (left), then the frame on top
   if (d.photo) {
-    const k = Math.max(0.5, Math.min(1, d.photoScale ?? 1)), pw = 104 * k, ph = 136 * k;
-    try { doc.addImage(d.photo, 'JPEG', 6 + (104 - pw) / 2, 6 + (136 - ph) / 2, pw, ph, undefined, 'FAST'); } catch { /* no photo */ }
+    if (d.photoWhole) placeWholePhoto(doc, d.photo, 6, 6, 104, 136, d.photoWhole);
+    else try { doc.addImage(d.photo, 'JPEG', 6, 6, 104, 136, undefined, 'FAST'); } catch { /* no photo */ }
   }
   doc.setDrawColor(...FRAME); doc.setLineWidth(0.35); doc.rect(4.8, 4.8, W - 9.6, H - 9.6);
 

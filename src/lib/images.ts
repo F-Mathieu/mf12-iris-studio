@@ -34,7 +34,7 @@ export async function cropForPdf(src: string, aspect: number, max: number, quali
     const bmp = await createImageBitmap(await (await fetch(src)).blob());
     try {
       let sw = bmp.width, sh = bmp.height;
-      if (sw / sh > aspect) sw = Math.round(sh * aspect); else sh = Math.round(sw / aspect);
+      if (aspect > 0) { if (sw / sh > aspect) sw = Math.round(sh * aspect); else sh = Math.round(sw / aspect); } // aspect 0: whole image
       // zoom (≥ 1) narrows the crop; x / y (−1…1) move it inside the image
       const z = Math.max(1, frame.zoom ?? 1);
       sw = Math.round(sw / z); sh = Math.round(sh / z);

@@ -188,18 +188,20 @@ async function renderGift(g: GiftFields): Promise<Uint8Array> {
   const fam = g.buyer_family_id ? await one<{ name: string; contact_first_name: string | null }>('SELECT name, contact_first_name FROM families WHERE id=?', [g.buyer_family_id]) : null;
   const from = clean(g.buyer_name) ?? (fam ? [fam.contact_first_name, fam.name].filter(Boolean).join(' ') : null);
   const size = Math.max(50, Math.min(200, d.photoSize ?? 100));
+  // 100–200 %: the photo fills its frame (zoom + framing); below 100 %: the whole photo, never cropped, smaller and movable
   const frame = { zoom: size / 100, x: (d.photoX ?? 0) / 100, y: (d.photoY ?? 0) / 100 };
+  const whole = size < 100 ? { scale: size / 100 / 0.95, x: frame.x, y: frame.y } : null;
   const uName = d.universeId ? (await one<{ name: string }>('SELECT name FROM universes WHERE id=?', [d.universeId]))?.name ?? null : null;
   if (d.layout === 'noir') {
     const { giftCardNoirPdf } = await import('../lib/giftCardNoir');
     const { refreshDocTheme } = await import('./docTheme');
     await refreshDocTheme().catch(() => undefined);
     return giftCardNoirPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary),
-      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 104 / 136, 1800, 0.86, frame) : null, photoScale: Math.min(1, size / 100), universe: uName,
+      message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, whole ? 0 : 104 / 136, 1800, 0.86, whole ? {} : frame) : null, photoWhole: whole, universe: uName,
       overline: clean(d.overline), title: clean(d.title), script: clean(d.script), badge: clean(d.badge), showValue: d.showValue });
   }
   return giftCardPdf({ brand: await brand(), number: g.number, kind: g.kind, amount_cents: g.amount_cents, label: g.label, beneficiary: clean(g.beneficiary), from,
-    message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, 92 / 148, 1400, 0.84, frame) : null, theme: d.theme || uTheme || null, showValue: d.showValue,
+    message: clean(g.message), expires_at: g.expires_at, photo: media ? await cropForPdf(media.full, whole ? 0 : 92 / 148, 1400, 0.84, whole ? {} : frame) : null, photoWhole: whole, theme: d.theme || uTheme || null, showValue: d.showValue,
     conditions: (await getSettings()).gift_card_conditions?.trim() || null });
 }
 
