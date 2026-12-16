@@ -72,7 +72,11 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   doc.setFont(SANS, 'normal'); doc.setFontSize(12.5);
   for (const l of doc.splitTextToSize(d.client.name.toUpperCase(), 70) as string[]) { doc.text(l, 124, cy); cy += 5.6; }
   doc.setFontSize(9); doc.setTextColor(...MUTED);
-  const cl = [...(d.client.address ? d.client.address.split('\n') : []), [d.client.phone, d.client.email].filter(Boolean).join(' · ')].filter((x) => x.trim());
+  const phone = (p: string) => { const n = p.replace(/[\s.]/g, ''); const m = /^(?:\+33|0)([1-9]\d{8})$/.exec(n); return m ? `0${m[1]}`.replace(/(\d{2})(?=\d)/g, '$1 ') : p; };
+  doc.setFontSize(9);
+  const contactLine = [d.client.phone && phone(d.client.phone), d.client.email].filter(Boolean).join(' · ');
+  const cl = [...(d.client.address ? d.client.address.split('\n') : []),
+    ...(doc.getTextWidth(contactLine) <= 70 ? [contactLine] : [d.client.phone && phone(d.client.phone), d.client.email].filter((x): x is string => !!x))].filter((x) => x.trim());
   for (const l of cl.flatMap((x) => doc.splitTextToSize(x, 70) as string[])) { doc.text(l, 124, cy); cy += 4.4; }
 
   /* ---- cadre « Description » */
@@ -102,7 +106,8 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     else if (detail) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); plain = doc.splitTextToSize(detail, tw) as string[]; }
     doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); const dlh = lineHeight(doc); doc.setLineHeightFactor(1.15);
     doc.setFontSize(9.5); const plh = lineHeight(doc);
-    const h = th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0) + gap;
+    // with a quantity, « 2 × 82,66 € » sits above the amount: keep room for both
+    const h = Math.max(th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0), l.qty > 1 ? 9.8 : 0) + gap;
     return { h, draw: (y) => {
       doc.setFont(SANS, 'bold'); doc.setFontSize(fs); doc.setTextColor(...TEXT);
       doc.text(tl, x0, y, { baseline: 'top' });
@@ -130,7 +135,10 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     // products: « pour la création … » is obvious here; the print format stays in the label
     const parts = members.map((m, k) => lineBlock(m, x0, tw, k > 0, 2.6, 10.5));
     doc.setFont(SANS, 'normal'); doc.setFontSize(7.2);
-    const legend = sk.iris > 1 ? (doc.splitTextToSize(sk.names.map((nm, n) => `${n + 1} ${nm}`).join('   '), SK - 4) as string[]) : [];
+    // names under the sketch only if they were given (« Iris 1, Iris 2 » adds nothing to the numbers); one per line if they do not fit on one
+    const named = sk.iris > 1 && sk.names.some((nm) => !/^Iris \d+$/.test(nm));
+    const items = named ? sk.names.map((nm, n) => `${n + 1} ${nm}`) : [];
+    const legend = !items.length ? [] : doc.getTextWidth(items.join('   ')) <= SK - 4 ? [items.join('   ')] : items.flatMap((t) => doc.splitTextToSize(t, SK - 4) as string[]);
     const skH = 17, legendH = legend.length * 3;
     const linesH = parts.reduce((t, b) => t + b.h, 0);
     const h = Math.max(linesH, skH + (legendH ? legendH + 1.5 : 0) + 1) + 3.5;
