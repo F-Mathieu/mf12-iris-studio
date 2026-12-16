@@ -17,6 +17,8 @@ import { docTheme, G, MUTED, pageChrome, pageFooter, SANS, SEMI, DISPLAY, TEXT, 
 
 const BOX_L = 26, BOX_R = 184, BOX_W = BOX_R - BOX_L, PAD = 5;
 const PRICE_W = 34;
+/** columns « Qté · Prix unit. · Total » (right edges) */
+const TOT_R = BOX_R - PAD, PU_R = TOT_R - 24, Q_R = PU_R - 21, TEXT_R = Q_R - 8;
 /** Airy line spacing of descriptions (as on the reference quote). */
 const DESC_LH = 1.42;
 const LIMIT = G.frameB - 22; // lowest y for content (legal lines + footer below)
@@ -85,13 +87,19 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     doc.setFillColor(...color); doc.rect(BOX_L, top, BOX_W, 10, 'F');
     doc.setFont(DISPLAY, 'normal'); doc.setFontSize(15); doc.setTextColor(255, 255, 255);
     doc.text(suite ? 'DESCRIPTION (SUITE)' : 'DESCRIPTION', BOX_L + BOX_W / 2, top + 5.4, { align: 'center', baseline: 'middle' });
+    // column titles
+    doc.setFont(SANS, 'bold'); doc.setFontSize(7.2); doc.setTextColor(...MUTED);
+    const cy = top + 15;
+    doc.text('DÉSIGNATION', BOX_L + PAD, cy, { charSpace: 0.4 });
+    doc.text('QTÉ', Q_R, cy, { align: 'right' }); doc.text('PRIX UNIT.', PU_R, cy, { align: 'right' }); doc.text('TOTAL', TOT_R, cy, { align: 'right' });
+    doc.setDrawColor(225, 225, 225); doc.setLineWidth(0.2); doc.line(BOX_L + PAD, cy + 2, TOT_R, cy + 2);
     doc.setTextColor(...TEXT);
   };
   const frame = (top: number, bottom: number) => { doc.setDrawColor(...color); doc.setLineWidth(0.4); doc.rect(BOX_L, top, BOX_W, bottom - top); };
   head(boxTop, false);
 
   const blocks: Block[] = [];
-  const textW = BOX_W - 2 * PAD - PRICE_W;
+  const textW = TEXT_R - (BOX_L + PAD);
   // no subtitle (session / wedding name): the lines speak for themselves
   blocks.push({ h: 4, draw: () => {} });
   /** One line (label, description, amount) drawn from x0 with the given text width. */
@@ -106,23 +114,24 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     else if (detail) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); plain = doc.splitTextToSize(detail, tw) as string[]; }
     doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); const dlh = lineHeight(doc); doc.setLineHeightFactor(1.15);
     doc.setFontSize(9.5); const plh = lineHeight(doc);
-    // with a quantity, « 2 × 82,66 € » sits above the amount: keep room for both
-    const h = Math.max(th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0), l.qty > 1 ? 9.8 : 0) + gap;
+    const h = th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0) + gap;
     return { h, draw: (y) => {
       doc.setFont(SANS, 'bold'); doc.setFontSize(fs); doc.setTextColor(...TEXT);
       doc.text(tl, x0, y, { baseline: 'top' });
-      if (l.qty > 1) { doc.setFont(SANS, 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED); doc.text(`${l.qty} × ${eur(l.unit)}`, BOX_R - PAD, y + 0.6, { align: 'right', baseline: 'top' }); }
-      let yy = y + th, lastTop = y + th - th / tl.length;
-      if (desc.length) { doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); yy = drawRich(doc, desc, x0, yy + 1.5, TEXT); doc.setLineHeightFactor(1.15); lastTop = yy - dlh; }
-      if (plain.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(plain, x0, yy + 0.8, { baseline: 'top' }); yy += 0.8 + plain.length * plh; lastTop = yy - plh; }
-      // amount on the last line of the block (as on the reference quote)
-      doc.setFont(SANS, 'bold'); doc.setFontSize(12); doc.setTextColor(...TEXT);
-      doc.text(eur(l.total), BOX_R - PAD, l.qty > 1 && lastTop < y + 5 ? y + 5 : lastTop, { align: 'right', baseline: 'top' });
+      // quantity, unit price and total on the first line of the designation
+      doc.setFont(SANS, 'normal'); doc.setFontSize(10); doc.setTextColor(...TEXT);
+      doc.text(String(l.qty), Q_R, y + 0.4, { align: 'right', baseline: 'top' });
+      doc.text(eur(l.unit), PU_R, y + 0.4, { align: 'right', baseline: 'top' });
+      doc.setFont(SANS, 'bold'); doc.setFontSize(10.5);
+      doc.text(eur(l.total), TOT_R, y + 0.2, { align: 'right', baseline: 'top' });
+      let yy = y + th;
+      if (desc.length) { doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); yy = drawRich(doc, desc, x0, yy + 1.5, TEXT); doc.setLineHeightFactor(1.15); }
+      if (plain.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(plain, x0, yy + 0.8, { baseline: 'top' }); }
     } };
   };
   // devis: each creation with its layout sketch on the left and its lines (creation + products) beside it
   const grouped = devis && !!d.sketches?.length && d.lines.some((l) => l.group != null);
-  const SK = 32; // sketch column (mm)
+  const SK = 27; // sketch column (mm)
   for (let i = 0; i < d.lines.length; i++) {
     const l = d.lines[i];
     const sk = grouped && l.group != null ? d.sketches![l.group] : undefined;
@@ -131,7 +140,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     const members: InvoiceData['lines'] = [];
     while (i < d.lines.length && d.lines[i].group === g) members.push(d.lines[i++]);
     i--;
-    const x0 = BOX_L + PAD + SK, tw = textW - SK;
+    const x0 = BOX_L + PAD + SK, tw = TEXT_R - x0;
     // products: « pour la création … » is obvious here; the print format stays in the label
     const parts = members.map((m, k) => lineBlock(m, x0, tw, k > 0, 2.6, 10.5));
     doc.setFont(SANS, 'normal'); doc.setFontSize(7.2);
@@ -141,7 +150,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     const legend = !items.length ? [] : doc.getTextWidth(items.join('   ')) <= SK - 4 ? [items.join('   ')] : items.flatMap((t) => doc.splitTextToSize(t, SK - 4) as string[]);
     const skH = 17, legendH = legend.length * 3;
     const linesH = parts.reduce((t, b) => t + b.h, 0);
-    const h = Math.max(linesH, skH + (legendH ? legendH + 1.5 : 0) + 1) + 3.5;
+    const h = Math.max(linesH, skH + (legendH ? legendH + 3 : 0) + 1) + 3.5;
     blocks.push({ h, draw: (y) => {
       doc.setFillColor(248, 247, 244); doc.roundedRect(BOX_L + 2, y - 3, BOX_W - 4, h - 1.5, 1.6, 1.6, 'F');
       drawIrisSketch(doc, BOX_L + PAD - 1, y - 1, SK - 6, skH, sk.iris, sk.format[0], sk.format[1], sk.iris > 1 ? sk.orientation : null, sk.iris > 1);
@@ -196,7 +205,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
 
   /* ---- placement (pagination) */
   let page = 1;
-  let y = boxTop + 10 + 5;
+  let y = boxTop + 10 + 5 + 6;
   const deliveryH = delivery ? 9 : 0;
   // never leave the TOTAL alone on the last page: the last line(s) go with it
   const lastLine = blocks.length - 1 - (d.discounts.length ? 1 : 0) - (devis && d.remarks ? 1 : 0);
@@ -205,7 +214,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     const keepWithTotal = bi === lastLine && bi > 1 && y + b.h + deliveryH <= LIMIT && y + rest + deliveryH + 4 + closingH > LIMIT;
     if (y + b.h + deliveryH > LIMIT || keepWithTotal) {
       frame(boxTop, y + 2); doc.addPage(); page++; pageChrome(doc, title, false, s.tradeName);
-      boxTop = 22; head(boxTop, true); y = boxTop + 10 + 5;
+      boxTop = 22; head(boxTop, true); y = boxTop + 10 + 5 + 6;
     }
     b.draw(y); y += b.h;
   }
