@@ -73,7 +73,7 @@ export function RegistrationsPanel({ sessionId, sessionName, regs, reload }: { s
               <div className="flex justify-end gap-1">
                 <Button size="sm" variant={r.order_id ? 'subtle' : 'gold'} icon={<ShoppingBag className="size-3.5" />} onClick={() => nav(r.order_id ? (r.order_status === 'validee' ? `/commandes/${r.order_id}` : `/vente/commande/${r.order_id}`) : `/vente/${sessionId}/${r.id}`)}>{r.order_id ? (r.order_status === 'validee' ? 'Commande' : 'Reprendre') : 'Vendre'}</Button>
                 <IconButton title={r.email ? `Envoyer les offres de la séance par e-mail (${r.email})` : 'Envoyer les offres de la séance par e-mail (aucune adresse : à saisir dans Mail)'}
-                  onClick={() => act(() => emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email, registrationId: r.id }),
+                  onClick={() => act(() => emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email, registrationId: r.id, familyId: r.family_id }),
                     (how) => (how === 'mail' ? `E-mail prêt dans Mail : offres pour ${r.family_name}${r.email ? '' : ' — aucune adresse e-mail'}` : 'Brochure enregistrée — joignez-la au message ouvert'))}><BookOpen className="size-4" /></IconButton>
                 <ClientBrochureButton registrationId={r.id} familyName={r.family_name} />
                 {r.appt_status === 'absent' && <IconButton title={`E-mail « absent sans prévenir »${r.noshow_mail_at ? ` — déjà préparé le ${fmtDate(r.noshow_mail_at)}` : ''}${r.email ? ` (${r.email})` : ' (aucune adresse : à saisir dans Mail)'}`}
@@ -106,7 +106,7 @@ function BulkOffersDialog({ sessionId, sessionName, regs, onClose }: { sessionId
     const failed: string[] = [];
     setProgress({ done: 0, total: list.length, failed });
     for (const [i, r] of list.entries()) {
-      try { await emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email, registrationId: r.id }); }
+      try { await emailSessionOffers({ sessionId, sessionName, familyName: r.family_name, firstName: r.contact_first_name, email: r.email, registrationId: r.id, familyId: r.family_id }); }
       catch { failed.push(r.family_name); }
       setProgress({ done: i + 1, total: list.length, failed: [...failed] });
     }

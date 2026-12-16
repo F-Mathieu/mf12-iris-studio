@@ -3,11 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { TodoPanel } from '../components/TodoList';
 import { ClientHistory, ClientValueCard } from '../components/ClientHistory';
 import { Ticket, Copy, Download, EyeOff, Merge, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, Select, useAsync, useConfirm, useDebounced, cx } from '../components/ui';
+import { Badge, Button, Card, CardHeader, DataTable, Empty, Loading, Modal, PageHeader, SearchInput, Segmented, Select, useAsync, useConfirm, useDebounced, cx } from '../components/ui';
 import { ApptStatusPicker, OrderBadge, PayBadge } from '../components/badges';
 import type { ApptStatus } from '../services/registrations';
 import { FamilyForm } from '../components/FamilyForm';
-import { anonymizeFamily, deleteFamily, findDuplicateFamilies, getFamily, mergeFamilies, searchFamilies, type FamilyRow } from '../services/families';
+import { anonymizeFamily, deleteFamily, setTutoiement, findDuplicateFamilies, getFamily, mergeFamilies, searchFamilies, type FamilyRow } from '../services/families';
 import { exportCsv } from '../services/backup';
 import { saveFile } from '../lib/files';
 import { eur } from '../lib/money';
@@ -87,6 +87,12 @@ export function FamilyDetail({ id, onClose, onChanged }: { id: string; onClose: 
         <div className="space-y-5">
           <ClientValueCard familyId={id} refresh={d.data} />
           <FamilyTagsEditor familyId={id} onChanged={onChanged} />
+          <div className="flex flex-wrap items-center gap-3 text-[13px]">
+            <span className="font-semibold">On s’adresse au client</span>
+            <Segmented value={f.family.tutoie ? 'tu' : 'vous'} onChange={(x) => act(() => setTutoiement(id, x === 'tu'), x === 'tu' ? 'Tutoiement : e-mails, SMS et devis au « tu »' : 'Vouvoiement : e-mails, SMS et devis au « vous »').then(d.reload)}
+              options={[{ id: 'vous', label: 'Vouvoiement' }, { id: 'tu', label: 'Tutoiement' }]} />
+            <span className="text-[11.5px] text-mist-400">Pour toutes ses séances : e-mails, SMS de rappel et devis.</span>
+          </div>
           {f.family.notes && <div className="rounded-xl bg-ink-800 px-4 py-3 text-[13px] text-mist-200">{f.family.notes}</div>}
           <div>
             <div className="mb-2 text-[13px] font-semibold">Participants</div>

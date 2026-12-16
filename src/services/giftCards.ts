@@ -228,6 +228,6 @@ export async function emailGiftCard(id: string) {
   const { renderTemplate } = await import('./mailTemplates');
   const offered = g.method === GIFT_OFFERED;
   const body = await renderTemplate(offered ? 'gift_offered_mail' : 'gift_card_mail', { bonjour: first ? `Bonjour ${first},` : 'Bonjour,', prenom: first ?? '', numero: g.number,
-    beneficiaire: g.beneficiary ? ` pour ${g.beneficiary}` : '', validite: g.expires_at ? g.expires_at.split('-').reverse().join('/') : '', signature: signatureOf(seller) });
+    beneficiaire: g.beneficiary ? ` pour ${g.beneficiary}` : '', validite: g.expires_at ? g.expires_at.split('-').reverse().join('/') : '', signature: signatureOf(seller) }, { familyId: g.buyer_family_id });
   return composeMail({ to: (g.buyer_email ?? fam?.email ?? '').trim(), subject: offered ? 'Un bon cadeau pour vous' : `Votre bon cadeau ${g.number}`, body, files: [{ name, bytes: pdf }], log: { familyId: g.buyer_family_id } });
 }

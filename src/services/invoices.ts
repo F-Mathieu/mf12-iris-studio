@@ -29,6 +29,7 @@ export interface InvoiceData {
   remarks?: string | null;
   /** Devis: layout of each creation (numbered iris + names). */
   sketches?: CompositionSketch[];
+  /** devis: client addressed with « tu » (fiche client) */ tu?: boolean;
   seller: Seller; client: { name: string; phone?: string | null; email?: string | null; address?: string | null };
   order: { number: string; session: string };
   /** Devis : délai de livraison imprimé en bas du cadre « Description » (Paramètres). */

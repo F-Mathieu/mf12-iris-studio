@@ -122,6 +122,27 @@ export async function saveMailTemplate(key: string, text: string) {
   const def = t.def || (await lateDefaults())[key] || '';
   await setSetting(key, text.trim() === def.trim() ? '' : text);
 }
+/**
+ * Template text for a client: when they are addressed with « tu » and a « tu » version of the template was written
+ * (Paramètres → Modèles d’e-mails → Tu), that version; else the usual text (converted to « tu » when the e-mail is composed).
+ */
+export async function textFor(key: string, vous: string, ref: { familyId?: string | null; orderId?: string | null; weddingId?: string | null }): Promise<string> {
+  const { tutoieOf } = await import('./families');
+  if (!(await tutoieOf(ref))) return vous;
+  return (await getSettings())[`${key}__tu`]?.trim() || vous;
+}
+/** « tu » version of a template: the one written by hand, else the automatic conversion. */
+export async function tuText(key: string): Promise<{ text: string; custom: boolean }> {
+  const s = await getSettings();
+  if (s[`${key}__tu`]?.trim()) return { text: s[`${key}__tu`], custom: true };
+  const { toTu } = await import('../lib/tutoiement');
+  return { text: toTu(await templateText(key)), custom: false };
+}
+/** Saves the « tu » version of a template (empty, or identical to the automatic conversion = automatic). */
+export async function saveTuText(key: string, text: string) {
+  const { toTu } = await import('../lib/tutoiement');
+  await setSetting(`${key}__tu`, !text.trim() || text.trim() === toTu(await templateText(key)).trim() ? '' : text);
+}
 /** Text to use when sending (setting, else default). */
 export async function templateText(key: string): Promise<string> {
   const t = (await mailTemplates()).find((x) => x.key === key);
@@ -164,4 +185,5 @@ export function fillTemplate(text: string, vars: Record<string, string>): string
   return fillMail(text.split('\n').filter((l) => !empty.some((k) => l.includes(`{${k}}`) && k !== 'beneficiaire' && k !== 'lieu' && k !== 'heure')).join('\n'), vars);
 }
 /** Ready-to-send text of a template for these values. */
-export const renderTemplate = async (key: string, vars: Record<string, string>) => fillTemplate(await templateText(key), vars);
+export const renderTemplate = async (key: string, vars: Record<string, string>, ref?: { familyId?: string | null; orderId?: string | null }) =>
+  fillTemplate(ref ? await textFor(key, await templateText(key), ref) : await templateText(key), vars);

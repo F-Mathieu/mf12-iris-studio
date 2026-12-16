@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, MessageSquare, RotateCcw, Save } from 'lucide-react';
-import { Badge, Button, Card, Loading, PageHeader, Textarea, cx, useAsync, useConfirm, useDebounced } from '../components/ui';
+import { Badge, Button, Card, Loading, PageHeader, Segmented, Textarea, cx, useAsync, useConfirm, useDebounced } from '../components/ui';
 import { FamilyPick } from '../components/TodoList';
-import { VAR_HELP, fillTemplate, mailTemplates, previewVars, saveMailTemplate } from '../services/mailTemplates';
+import { VAR_HELP, fillTemplate, mailTemplates, previewVars, saveMailTemplate, saveTuText, tuText } from '../services/mailTemplates';
+import { toTu } from '../lib/tutoiement';
 import { one } from '../services/base';
 import { act } from '../lib/act';
 
@@ -16,18 +17,27 @@ export default function MailTemplates() {
   const ref = useRef<HTMLTextAreaElement>(null);
   // default client for the preview: the one with the latest order
   useEffect(() => { void one<{ id: string; name: string }>('SELECT f.id, f.name FROM orders o JOIN families f ON f.id=o.family_id ORDER BY o.created_at DESC LIMIT 1').then((f) => f && setFam({ id: f.id, name: f.name })); }, []);
+  const [form, setForm] = useState<'vous' | 'tu'>('vous');
   const t = list.data?.find((x) => x.key === (key ?? list.data?.[0]?.key));
-  useEffect(() => { if (t) setText(t.text); }, [t?.key, list.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tu = useAsync(async () => (t ? tuText(t.key) : null), [t?.key, list.data]);
+  const base = form === 'tu' ? tu.data?.text ?? '' : t?.text ?? '';
+  useEffect(() => { if (t) setText(base); }, [t?.key, list.data, form, tu.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const vars = useAsync(() => previewVars(fam.id), [fam.id]);
   const dText = useDebounced(text, 150);
-  const preview = useMemo(() => (vars.data ? fillTemplate(dText, vars.data) : ''), [dText, vars.data]);
-  const subject = useMemo(() => (t && vars.data ? fillTemplate(t.subject, vars.data) : ''), [t, vars.data]);
+  // « tu »: the values (RIB sentence…) are converted too, as when the e-mail is composed
+  const preview = useMemo(() => (vars.data ? (form === 'tu' ? toTu(fillTemplate(dText, vars.data)) : fillTemplate(dText, vars.data)) : ''), [dText, vars.data, form]);
+  const subject = useMemo(() => (t && vars.data ? (form === 'tu' ? toTu(fillTemplate(t.subject, vars.data)) : fillTemplate(t.subject, vars.data)) : ''), [t, vars.data, form]);
   if (!list.data || !t) return <Loading />;
-  const dirty = text !== t.text;
+  const dirty = text !== base;
+  const autoTu = toTu(t.text);
   const groups = [...new Set(list.data.map((x) => x.group))];
   const pick = async (k: string) => {
     if (dirty && !(await confirm({ title: 'Modifications non enregistrées', text: 'Quitter ce modèle sans enregistrer ?', confirm: 'Quitter' }))) return;
     setKey(k);
+  };
+  const pickForm = async (f: 'vous' | 'tu') => {
+    if (dirty && !(await confirm({ title: 'Modifications non enregistrées', text: 'Changer de version sans enregistrer ?', confirm: 'Changer' }))) return;
+    setForm(f);
   };
   const insert = (v: string) => {
     const el = ref.current; const tag = `{${v}}`;
@@ -60,15 +70,23 @@ export default function MailTemplates() {
           <Card className="p-5">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div className="text-[16px] font-semibold">{t.label} {t.custom ? <Badge tone="gold">personnalisé</Badge> : <Badge>texte d’origine</Badge>}</div>
+                <div className="text-[16px] font-semibold">{t.label} {form === 'tu' ? (tu.data?.custom ? <Badge tone="gold">« tu » écrit à la main</Badge> : <Badge>« tu » automatique</Badge>) : t.custom ? <Badge tone="gold">personnalisé</Badge> : <Badge>texte d’origine</Badge>}</div>
                 <div className="text-[12.5px] text-mist-400">Utilisé : {t.where}{t.universe ? ' · peut être remplacé par univers (Catalogue → univers)' : ''}</div>
               </div>
-              <div className="flex gap-2">
-                <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} disabled={text.trim() === t.def.trim()}
-                  onClick={async () => (await confirm({ title: 'Revenir au texte d’origine ?', text: 'Votre texte personnalisé sera remplacé.', confirm: 'Revenir' })) && setText(t.def)}>Texte d’origine</Button>
-                <Button size="sm" variant="gold" icon={<Save className="size-3.5" />} disabled={!dirty} onClick={() => act(() => saveMailTemplate(t.key, text), 'Modèle enregistré').then(list.reload)}>Enregistrer</Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented value={form} onChange={(f) => pickForm(f as 'vous' | 'tu')} options={[{ id: 'vous', label: 'Vous' }, { id: 'tu', label: 'Tu' }]} />
+                {form === 'vous' ? (
+                  <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} disabled={text.trim() === t.def.trim()}
+                    onClick={async () => (await confirm({ title: 'Revenir au texte d’origine ?', text: 'Votre texte personnalisé sera remplacé.', confirm: 'Revenir' })) && setText(t.def)}>Texte d’origine</Button>
+                ) : (
+                  <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} disabled={text.trim() === autoTu.trim()} title="Version « tu » calculée à partir du texte « vous »"
+                    onClick={() => setText(autoTu)}>Version automatique</Button>
+                )}
+                <Button size="sm" variant="gold" icon={<Save className="size-3.5" />} disabled={!dirty}
+                  onClick={() => act(() => (form === 'tu' ? saveTuText(t.key, text) : saveMailTemplate(t.key, text)), form === 'tu' ? 'Version « tu » enregistrée' : 'Modèle enregistré').then(() => { list.reload(); tu.reload(); })}>Enregistrer</Button>
               </div>
             </div>
+            {form === 'tu' && <div className="mb-2 rounded-lg bg-ink-850 px-3 py-2 text-[12px] text-mist-300">Version envoyée aux clients au tutoiement (fiche client → Tutoiement). Par défaut, elle est calculée automatiquement à partir du texte « vous » : relisez-la et corrigez-la si besoin.</div>}
             <div className="mb-2 flex flex-wrap gap-1.5">
               {t.vars.map((v) => (
                 <button key={v} onClick={() => insert(v)} title={VAR_HELP[v]} className="rounded-md border border-ink-700 bg-ink-850 px-1.5 py-0.5 font-mono text-[11.5px] text-gold-200 hover:border-gold-400">{`{${v}}`}</button>

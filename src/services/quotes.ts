@@ -43,6 +43,7 @@ export async function buildQuoteData(orderId: string, number: string): Promise<I
   return {
     ...base, kind: 'devis', validUntil: addDays(base.date, days), quoteTerms: (svc ? s[WEDDING_TERMS_KEY[svc]] ?? DEFAULT_WEDDING_QUOTE_TERMS[svc] : s.quote_terms ?? '').replace(/\{entreprise\}/g, base.seller.tradeName).trim() || null, remarks, deliveryNote: s.quote_delivery_note || null,
     sketches: d ? compositionSketches(d.cart, await singleVisualStyleIds()) : [],
+    tu: await (await import('./families')).tutoieOf({ orderId }),
     paid: 0, balance: base.total, payments: [],
     instalments: hasPlan(plan) ? schedule(base.total, plan).map((x) => ({ n: x.n, date: x.date, amount: x.amount_cents, paid: false })) : undefined,
   };
@@ -76,7 +77,15 @@ export async function issueQuote(orderId: string): Promise<{ row: QuoteRow; data
   const [last] = await quotesOfOrder(orderId);
   if (last && last.status !== 'refuse' && last.valid_until >= draft.date) {
     const data: InvoiceData = JSON.parse(last.data);
-    if (fingerprint(data) === fingerprint(draft)) return { row: last, data, created: false };
+    if (fingerprint(data) === fingerprint(draft)) {
+      // same quote: only the wording (tu / vous) follows the client's current choice
+      if (!!data.tu !== !!draft.tu) {
+        const upd = { ...data, tu: draft.tu };
+        await batch([updateStmt('quotes', last.id, { data: JSON.stringify(upd) })]);
+        return { row: { ...last, data: JSON.stringify(upd) }, data: upd, created: false };
+      }
+      return { row: last, data, created: false };
+    }
   }
   const number = await nextNumber();
   const data = { ...draft, number };

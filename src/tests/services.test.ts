@@ -2609,3 +2609,53 @@ describe('bons cadeaux offerts et design par univers', () => {
     expect(two.map((x) => G.parseDesign(x.design))).toEqual([{ layout: 'noir', mediaId: 'm1', photoSize: 80 }, { layout: 'noir', mediaId: 'm2' }]);
   });
 });
+
+describe('tutoiement', () => {
+  it('conversion « vous » → « tu » des textes de l’app', async () => {
+    const { toTu } = await import('../lib/tutoiement');
+    const M = await import('../services/mailTemplates');
+    const F = await import('../lib/followUpMail');
+    const I = await import('../lib/invoiceMail');
+    const P = await import('../services/proofs');
+    const V = await import('../services/invitations');
+    const all = { ...M, ...F, ...I, DEFAULT_PROOF_MAIL: P.DEFAULT_PROOF_MAIL, DEFAULT_PROOF_QUOTE_MAIL: P.DEFAULT_PROOF_QUOTE_MAIL, DEFAULT_INVITE_MAIL: V.DEFAULT_INVITE_MAIL } as Record<string, unknown>;
+    for (const [k, v] of Object.entries(all)) if (k.startsWith('DEFAULT_') && typeof v === 'string') expect(toTu(v).replace(/rendez-vous/gi, ''), k).not.toMatch(/\b(vous|votre|vos|Vous|Votre|Vos)\b|ez\b/);
+    for (const t of M.MAIL_TEMPLATES) expect(toTu(t.subject).replace(/rendez-vous/gi, '')).not.toMatch(/\b(vous|votre|vos|Votre|Vos)\b/);
+    expect(toTu('J’espère que vous allez bien ! Vous trouverez ci-joint votre devis.')).toBe('J’espère que tu vas bien ! Tu trouveras ci-joint ton devis.');
+    expect(toTu('Avez-vous eu le temps ? Je reste à votre disposition, n’hésitez pas.')).toBe('As-tu eu le temps ? Je reste à ta disposition, n’hésite pas.');
+    expect(toTu('Je vous attends pour votre séance. Dites-moi si vous ne pouvez pas venir.')).toBe('Je t’attends pour ta séance. Dis-moi si tu ne peux pas venir.');
+    expect(toTu('Au plaisir de vous retrouver lors de notre prochain rendez-vous.')).toBe('Au plaisir de te retrouver lors de notre prochain rendez-vous.');
+    expect(toTu('Je reviens vers vous au sujet de vos photos.')).toBe('Je reviens vers toi au sujet de tes photos.');
+  });
+
+  it('fiche client : e-mails, SMS et devis au « tu » ; version « tu » écrite à la main', async () => {
+    const { setSetting } = await import('../services/base');
+    const { setTutoiement, tutoieOf } = await import('../services/families');
+    const M = await import('../services/mailTemplates');
+    const { issueQuote } = await import('../services/quotes');
+    const { invoicePdf } = await import('../lib/pdf');
+    const x = await setupSale();
+    const cart: Cart = { ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 }] };
+    const o = await saveCart(cart, 'brouillon');
+    await setSetting('legal_name', 'Mathieu Exemple'); await setSetting('legal_address', '1 rue des Iris, 75000 Paris'); await setSetting('siret', '123 456 789 00012');
+    const fid = x.reg.family_id;
+    expect(await tutoieOf({ orderId: o.id })).toBe(false);
+    const q1 = await issueQuote(o.id);
+    expect((await pdfText(invoicePdf(q1.data))).replace(/\s+/g, '')).toContain('Sicedevisvousconvient');
+    await setTutoiement(fid, true);
+    expect(await tutoieOf({ familyId: fid })).toBe(true);
+    expect(await tutoieOf({ orderId: o.id })).toBe(true);
+    // same quote (same number), only the wording follows
+    const q2 = await issueQuote(o.id);
+    expect(q2.row.number).toBe(q1.row.number);
+    expect(q2.created).toBe(false);
+    expect((await pdfText(invoicePdf(q2.data))).replace(/\s+/g, '')).toContain('Sicedevisteconvient');
+    // « tu » version written by hand: used for this client only
+    expect((await M.tuText('quote_mail_body')).custom).toBe(false);
+    await M.saveTuText('quote_mail_body', 'Coucou {prenom} !');
+    expect((await M.tuText('quote_mail_body')).custom).toBe(true);
+    expect(await M.textFor('quote_mail_body', 'Bonjour', { orderId: o.id })).toBe('Coucou {prenom} !');
+    await setTutoiement(fid, false);
+    expect(await M.textFor('quote_mail_body', 'Bonjour', { orderId: o.id })).toBe('Bonjour');
+  });
+});

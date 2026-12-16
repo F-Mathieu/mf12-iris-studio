@@ -603,6 +603,9 @@ CREATE TABLE loyalty_tiers (
   gift_at TEXT, gift_order_id TEXT REFERENCES orders(id) ON DELETE SET NULL, PRIMARY KEY (family_id, tier)
 );
 INSERT OR IGNORE INTO todo_labels (id, name, color, sort) VALUES ('tl_fidelite', 'Fidélité', '#e5b54a', 6);`,
+  /* 49 — tutoiement du client (e-mails, SMS et devis au « tu ») */ `
+ALTER TABLE families ADD COLUMN tutoie INTEGER NOT NULL DEFAULT 0;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

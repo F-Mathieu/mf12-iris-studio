@@ -2,6 +2,7 @@
  * Relances (devis sans réponse, échéance impayée) et demande d'avis après la livraison : e-mails préparés dans Mail
  * en un clic depuis « À faire ». Chaque envoi (ou « ne pas relancer ») est noté dans l'historique (audit_logs).
  */
+import { textFor } from './mailTemplates';
 import { auditStmt, batch, getSettings, one, sel } from './base';
 import { composeMail, type MailResult } from './mail';
 import { clientName, sellerInfo } from './invoices';
@@ -91,14 +92,14 @@ export async function sendFollowUp(kind: FollowUpKind, orderId: string): Promise
     const q = await one<{ number: string; issued_at: string; valid_until: string; total_cents: number }>('SELECT number, issued_at, valid_until, total_cents FROM quotes WHERE order_id=? ORDER BY issued_at DESC LIMIT 1', [orderId]);
     if (!q) throw new Error('Aucun devis pour cette commande');
     Object.assign(vars, { numero: q.number, montant: eur(q.total_cents), date: fmtDate(q.issued_at), validite: fmtDate(q.valid_until) });
-    subject = `Votre devis ${q.number} — ${o.session}`; template = s.quote_followup_mail || DEFAULT_QUOTE_FOLLOWUP;
+    subject = `Votre devis ${q.number} — ${o.session}`; template = await textFor('quote_followup_mail', s.quote_followup_mail || DEFAULT_QUOTE_FOLLOWUP, { orderId });
   } else if (kind === 'payment') {
     const late = o.payment_plan ? instalmentStatus(schedule(o.total_cents, JSON.parse(o.payment_plan)), o.paid, todayIso()).filter((i) => i.state === 'retard') : [];
     if (!late.length) throw new Error('Aucune échéance en retard');
     Object.assign(vars, { montant: eur(late.reduce((t, i) => t + i.remaining_cents, 0)), date: fmtDate(late[0].date) });
-    subject = `Rappel d’échéance — ${o.session}`; template = s.payment_followup_mail || DEFAULT_PAYMENT_FOLLOWUP;
+    subject = `Rappel d’échéance — ${o.session}`; template = await textFor('payment_followup_mail', s.payment_followup_mail || DEFAULT_PAYMENT_FOLLOWUP, { orderId });
   } else {
-    subject = `Votre avis compte — ${o.session}`; template = s.review_mail || DEFAULT_REVIEW_MAIL;
+    subject = `Votre avis compte — ${o.session}`; template = await textFor('review_mail', s.review_mail || DEFAULT_REVIEW_MAIL, { orderId });
   }
   const how = await composeMail({ to: (o.email ?? '').trim(), subject, body: fillMail(template, vars), files: [], log: { orderId } });
   await batch([auditStmt('order', orderId, ACTION[kind], { mail: true })]);
@@ -128,7 +129,7 @@ export async function sendValidationReminder(orderId: string): Promise<MailResul
   const [s, seller] = await Promise.all([getSettings(), sellerInfo()]);
   const vars: Record<string, string> = { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), seance: o.session, numero: o.order_number,
     montant: eur(o.total_cents), date: fmtDate(o.bat_sent ?? o.since), validite: '', lien_avis: '', liste: o.tasks.replace(/ ; /g, ', '), signature: signatureOf(seller) };
-  const how = await composeMail({ to: (o.email ?? '').trim(), subject: `Validation de vos visuels — ${o.session}`, body: fillMail(s.bat_followup_mail || DEFAULT_BAT_FOLLOWUP, vars), files: [], log: { orderId } });
+  const how = await composeMail({ to: (o.email ?? '').trim(), subject: `Validation de vos visuels — ${o.session}`, body: fillMail(await textFor('bat_followup_mail', s.bat_followup_mail || DEFAULT_BAT_FOLLOWUP, { orderId }), vars), files: [], log: { orderId } });
   await noteValidationReminder(orderId, 'mail');
   return how;
 }
@@ -157,7 +158,7 @@ export async function sendBalanceReminder(orderId: string): Promise<MailResult> 
     rib: rib ? 'Vous trouverez mon RIB en pièce jointe si vous souhaitez régler par virement.' : iban ? `Vous pouvez régler par virement : IBAN ${iban}.` : '' };
   const { renderTemplate } = await import('./mailTemplates');
   const subject = `Votre commande ${o.number} — ${o.session}`;
-  const how = await composeMail({ to: o.email.trim(), subject, body: await renderTemplate('balance_mail', vars), files: rib ? [rib] : [], log: { orderId } });
+  const how = await composeMail({ to: o.email.trim(), subject, body: await renderTemplate('balance_mail', vars, { orderId }), files: rib ? [rib] : [], log: { orderId } });
   await batch([auditStmt('order', orderId, 'relance_solde', { mail: true, montant: o.total_cents - o.paid })]);
   return how;
 }

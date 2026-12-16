@@ -243,7 +243,7 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   let ry = by + 13;
   doc.setFont(SANS, 'bold'); doc.setFontSize(7.8);
   if (devis) {
-    const t = doc.splitTextToSize('Si ce devis vous convient, merci de le retourner daté et signé, suivi de la mention « Bon pour accord ».', 84) as string[];
+    const t = doc.splitTextToSize(d.tu ? 'Si ce devis te convient, merci de me le retourner daté et signé, suivi de la mention « Bon pour accord ».' : 'Si ce devis vous convient, merci de le retourner daté et signé, suivi de la mention « Bon pour accord ».', 84) as string[];
     doc.text(t, 113, ry); ry += t.length * 3.6 + 9;
     doc.setFontSize(9.5); doc.text('Signature du client :', 150, ry);
     doc.setFont(SANS, 'normal'); doc.setFontSize(7.2); doc.setTextColor(...MUTED);

@@ -187,7 +187,7 @@ export async function emailPriority(familyId: string, sessionId: string) {
   const s = await loyaltySettings();
   const { renderTemplate } = await import('./mailTemplates');
   const body = await renderTemplate('priority_mail', { bonjour: f.first ? `Bonjour ${f.first},` : 'Bonjour,', prenom: f.first ?? '', client: [f.first, f.name].filter(Boolean).join(' '),
-    palier: l.tier?.name ?? '', seance: ses.name, date: ses.date ? ses.date.split('-').reverse().join('/') : 'date à venir', jours: String(s.priority_days), signature: signatureOf(await sellerInfo()) });
+    palier: l.tier?.name ?? '', seance: ses.name, date: ses.date ? ses.date.split('-').reverse().join('/') : 'date à venir', jours: String(s.priority_days), signature: signatureOf(await sellerInfo()) }, { familyId });
   return composeMail({ to: (f.email ?? '').trim(), subject: `En avant-première : ${ses.name}`, body, files: [], log: { familyId, sessionId } });
 }
 
@@ -210,7 +210,7 @@ export async function emailLoyaltyCard(familyId: string) {
   const { pdf, name } = await loyaltyCardPdf(familyId);
   const { renderTemplate } = await import('./mailTemplates');
   const body = await renderTemplate('loyalty_card_mail', { bonjour: f.first ? `Bonjour ${f.first},` : 'Bonjour,', prenom: f.first ?? '', client: [f.first, f.name].filter(Boolean).join(' '),
-    palier: l.tier!.name, signature: signatureOf(await sellerInfo()) });
+    palier: l.tier!.name, signature: signatureOf(await sellerInfo()) }, { familyId });
   return composeMail({ to: (f.email ?? '').trim(), subject: `Votre carte de fidélité ${l.tier!.name}`, body, files: [{ name, bytes: pdf }], log: { familyId } });
 }
 

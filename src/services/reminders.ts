@@ -38,7 +38,13 @@ async function vars(r: ApptRow, today?: string) {
 }
 export async function reminderTexts(r: ApptRow, today?: string) {
   const [s, v] = await Promise.all([getSettings(), vars(r, today)]);
-  return { subject: `Rappel : votre séance ${r.session} – MF/1.2`, mail: fillMail(s.appt_reminder_mail || DEFAULT_REMINDER_MAIL, v), sms: fillMail(s.appt_reminder_sms || DEFAULT_REMINDER_SMS, v) };
+  const { textFor } = await import('./mailTemplates');
+  const ref = { familyId: r.family_id };
+  const t = { subject: `Rappel : votre séance ${r.session} – MF/1.2`,
+    mail: fillMail(await textFor('appt_reminder_mail', s.appt_reminder_mail || DEFAULT_REMINDER_MAIL, ref), v), sms: fillMail(await textFor('appt_reminder_sms', s.appt_reminder_sms || DEFAULT_REMINDER_SMS, ref), v) };
+  // client addressed with « tu »: the SMS (copied for Messages) too — the e-mail is converted when composed
+  if (await (await import('./families')).tutoieOf(ref)) { const { toTu } = await import('../lib/tutoiement'); return { subject: toTu(t.subject), mail: toTu(t.mail), sms: toTu(t.sms) }; }
+  return t;
 }
 export const noteReminder = (regId: string, via: ReminderVia, date = nowIso().slice(0, 10)) =>
   batch([updateStmt('session_registrations', regId, { reminder_at: date, reminder_via: via }), auditStmt('registration', regId, 'rappel_rdv', { via })]);

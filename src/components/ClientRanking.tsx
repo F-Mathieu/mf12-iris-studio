@@ -103,7 +103,7 @@ function OfferDialog({ row, onClose }: { row: RankingRow; onClose: () => void })
     await act(async () => {
       const [{ renderTemplate }, { sellerInfo }, { signatureOf }] = await Promise.all([import('../services/mailTemplates'), import('../services/invoices'), import('../lib/invoiceMail')]);
       const body = await renderTemplate('client_code_mail', { bonjour: row.first ? `Bonjour ${row.first},` : 'Bonjour,', prenom: row.first ?? '', client: name, code: code.code, remise: v,
-        validite: code.ends_at ? fmtDate(code.ends_at) : '', signature: signatureOf(await sellerInfo()) });
+        validite: code.ends_at ? fmtDate(code.ends_at) : '', signature: signatureOf(await sellerInfo()) }, { familyId: row.family_id });
       return composeMail({ to: (row.email ?? '').trim(), subject: 'Un petit cadeau pour vous', body, files: [], log: { familyId: row.family_id } });
     });
   };

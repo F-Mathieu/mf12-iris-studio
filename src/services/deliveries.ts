@@ -91,11 +91,11 @@ export async function deliveryCounts(today = todayIso()) {
 export const noteResend = (orderId: string, via: 'mail' | 'sms' | 'tel') => batch([auditStmt('order', orderId, 'renvoi_lien', { via })]);
 
 /** Text of the e-mail with the link (first sending or new link after expiry). */
-export async function deliveryMailText(l: Pick<SentLink, 'first' | 'family' | 'session' | 'number' | 'link' | 'delivered_at' | 'link_days'>) {
+export async function deliveryMailText(l: Pick<SentLink, 'first' | 'family' | 'session' | 'number' | 'link' | 'delivered_at' | 'link_days'> & { order_id?: string }) {
   const [s, seller] = await Promise.all([getSettings(), sellerInfo()]);
   const exp = linkExpiry(l.delivered_at, l.link_days);
   const expTxt = exp ? fmtDate(exp, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-  const tpl = (s.delivery_mail || DEFAULT_DELIVERY_MAIL).split('\n').filter((x) => !(x.includes('{expiration}') && !expTxt)).join('\n');
+  const tpl = (await (await import('./mailTemplates')).textFor('delivery_mail', s.delivery_mail || DEFAULT_DELIVERY_MAIL, { orderId: l.order_id })).split('\n').filter((x) => !(x.includes('{expiration}') && !expTxt)).join('\n');
   return fillMail(tpl, { bonjour: l.first ? `Bonjour ${l.first},` : 'Bonjour,', client: clientName(l.first, l.family), seance: l.session, numero: l.number, lien: l.link, expiration: expTxt, signature: signatureOf(seller) });
 }
 

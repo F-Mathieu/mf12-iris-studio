@@ -6,6 +6,7 @@ export interface FileRef { id: string; participant_id: string; session_id: strin
 export interface Family {
   id: string; name: string; contact_first_name: string | null; phone: string | null; email: string | null;
   notes: string | null; created_at: string; updated_at: string;
+  /** 1: the client is addressed with « tu » (e-mails, SMS, devis) */ tutoie?: number;
 }
 export interface FamilyRow extends Family { participants_count: number; sessions_count: number; orders_count: number; spent_cents: number }
 
@@ -128,6 +129,18 @@ export async function saveFamily(id: string | null, input: FamilyInput): Promise
   stmts.push(auditStmt('family', fid, id ? 'update' : 'create', { name: input.name }));
   await batch(stmts);
   return fid;
+}
+
+/** Tutoiement of a client: every e-mail, SMS and devis to them uses « tu ». */
+export async function setTutoiement(id: string, tu: boolean) {
+  await batch([{ sql: 'UPDATE families SET tutoie=?, updated_at=? WHERE id=?', params: [tu ? 1 : 0, nowIso(), id] }, auditStmt('family', id, tu ? 'tutoiement' : 'vouvoiement')]);
+}
+/** Is this family addressed with « tu »? (family id, else the family of an order / a wedding) */
+export async function tutoieOf(ref: { familyId?: string | null; orderId?: string | null; weddingId?: string | null }): Promise<boolean> {
+  const r = ref.familyId ? await one<{ t: number }>('SELECT tutoie t FROM families WHERE id=?', [ref.familyId])
+    : ref.orderId ? await one<{ t: number }>('SELECT f.tutoie t FROM orders o JOIN families f ON f.id=o.family_id WHERE o.id=?', [ref.orderId])
+    : ref.weddingId ? await one<{ t: number }>('SELECT f.tutoie t FROM weddings w JOIN orders o ON o.id=w.order_id JOIN families f ON f.id=o.family_id WHERE w.id=?', [ref.weddingId]) : null;
+  return !!r?.t;
 }
 
 /** Deletes a family and all personal data, refused if orders exist (they are business records). */

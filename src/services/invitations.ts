@@ -65,7 +65,7 @@ export async function invitationText(c: PastClient, sessionId: string) {
   const date = s.date ? `le ${new Date(`${s.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}` : 'prochainement';
   const v = { bonjour: c.first ? `Bonjour ${c.first},` : 'Bonjour,', prenom: c.first ?? '', client: clientName(c.first, c.family), seance: s.name, date,
     lieu: s.location ? ` (${s.location})` : '', ancienne_seance: c.last_session, signature: signatureOf(seller) };
-  return { subject: `${s.name} – MF/1.2`, body: fillMail(st.invite_mail || DEFAULT_INVITE_MAIL, v) };
+  return { subject: `${s.name} – MF/1.2`, body: fillMail(await (await import('./mailTemplates')).textFor('invite_mail', st.invite_mail || DEFAULT_INVITE_MAIL, { familyId: c.family_id }), v) };
 }
 export async function emailInvitation(c: PastClient, sessionId: string) {
   const { composeMail } = await import('./mail');

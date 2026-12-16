@@ -161,7 +161,8 @@ export async function emailProofs(orderId: string, ids?: string[], opts: { rib?:
     rib = `${f ? 'Vous trouverez également mon RIB en pièce jointe' : `Pour un règlement par virement, voici mon IBAN : ${s.iban!.trim()}`}${f ? ' si vous souhaitez régler par virement' : ''}${o.due > 0 ? ` (reste à régler : ${eur(o.due)}, merci d’indiquer la référence ${o.number} dans le libellé)` : ''}.`;
   }
   const signature = signatureOf(seller);
-  const body = proofMailBody(opts.quote ? s.proof_quote_mail || DEFAULT_PROOF_QUOTE_MAIL : s.proof_mail || DEFAULT_PROOF_MAIL, { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), numero: o.number, seance: o.session, devis: quoteNo,
+  const { textFor } = await import('./mailTemplates');
+  const body = proofMailBody(await textFor(opts.quote ? 'proof_quote_mail' : 'proof_mail', opts.quote ? s.proof_quote_mail || DEFAULT_PROOF_QUOTE_MAIL : s.proof_mail || DEFAULT_PROOF_MAIL, { orderId }), { bonjour: o.first ? `Bonjour ${o.first},` : 'Bonjour,', client: clientName(o.first, o.family), numero: o.number, seance: o.session, devis: quoteNo,
     liste: all.map((p) => `• ${p.label}${p.version > 1 ? ` (version ${p.version})` : ''}`).join('\n'), signature, lien_avis: '', rib });
   const how = await composeMail({
     to: (o.email ?? '').trim(), subject: opts.quote ? `Devis ${quoteNo} et BAT à valider — commande ${o.number} — ${o.session}` : `BAT à valider — commande ${o.number} — ${o.session}`,

@@ -11,12 +11,18 @@ import { saveFile } from '../lib/files';
 import { slug } from '../lib/format';
 import { clientName, sellerInfo, type InvoiceData, type InvoiceRow } from './invoices';
 import { logEmail, type MailLog } from './history';
+import { textFor } from './mailTemplates';
 
 export interface MailFile { name: string; bytes: Uint8Array }
 export type MailResult = 'mail' | 'fallback';
 
 /** Opens a new message in Mail with the attachments ('fallback': default mail app via mailto, attach the files by hand). */
 export async function composeMail(m: { to: string; subject: string; body: string; files: MailFile[]; log?: MailLog }): Promise<MailResult> {
+  // client addressed with « tu » (fiche client): subject and text in the « tu » form
+  if (m.log && (await (await import('./families')).tutoieOf(m.log))) {
+    const { toTu } = await import('../lib/tutoiement');
+    m = { ...m, subject: toTu(m.subject), body: toTu(m.body) };
+  }
   const mailto = mailtoUrl(m.to, m.subject, m.body);
   let how: MailResult = 'fallback';
   if (isTauri()) {
@@ -34,7 +40,7 @@ export async function composeMail(m: { to: string; subject: string; body: string
 export async function emailInvoice(row: InvoiceRow, opts: { to?: string | null; firstName?: string | null; fileName: string }): Promise<MailResult> {
   const data: InvoiceData = JSON.parse(row.data);
   const to = (opts.to ?? data.client.email ?? '').trim();
-  return composeMail({ to, subject: invoiceMailSubject(data), body: invoiceMailBody(data, opts.firstName, await getSetting('invoice_mail_body')), files: [{ name: opts.fileName, bytes: invoicePdfOf(row) }], log: { orderId: row.order_id } });
+  return composeMail({ to, subject: invoiceMailSubject(data), body: invoiceMailBody(data, opts.firstName, await textFor('invoice_mail_body', (await getSetting('invoice_mail_body')) ?? '', { orderId: row.order_id })), files: [{ name: opts.fileName, bytes: invoicePdfOf(row) }], log: { orderId: row.order_id } });
 }
 
 /** Same, from the invoice register: uses the order's current e-mail and contact first name when available. */
@@ -67,13 +73,14 @@ export async function emailOrderRecap(orderId: string): Promise<MailResult> {
 }
 
 /** Quote (devis) PDF, to be returned signed. */
-export async function emailQuote(row: { number: string; data: string }, opts: { to?: string | null; firstName?: string | null; familyName: string }): Promise<MailResult> {
+export async function emailQuote(row: { number: string; data: string; order_id?: string | null }, opts: { to?: string | null; firstName?: string | null; familyName: string }): Promise<MailResult> {
   const { invoicePdf } = await import('../lib/pdf');
   const data: InvoiceData = JSON.parse(row.data);
   return composeMail({
     to: (opts.to ?? data.client.email ?? '').trim(), subject: quoteMailSubject(data.order.session),
-    body: quoteMailBody(data, opts.firstName, await getSetting('quote_mail_body')),
+    body: quoteMailBody(data, opts.firstName, await textFor('quote_mail_body', (await getSetting('quote_mail_body')) ?? '', { orderId: row.order_id })),
     files: [{ name: `devis-${row.number}-${slug(opts.familyName)}.pdf`, bytes: invoicePdf(data) }],
+    log: { orderId: row.order_id ?? null },
   });
 }
 
@@ -85,7 +92,7 @@ export async function emailQuoteRow(row: { number: string; data: string; order_i
 }
 
 /** The session brochure (all offers), prepared for one family, so they can choose and come back for a quote. */
-export async function emailSessionOffers(r: { sessionId: string; sessionName: string; familyName: string; firstName?: string | null; email?: string | null; registrationId?: string | null }): Promise<MailResult> {
+export async function emailSessionOffers(r: { sessionId: string; sessionName: string; familyName: string; firstName?: string | null; email?: string | null; registrationId?: string | null; familyId?: string | null }): Promise<MailResult> {
   const client = clientName(r.firstName, r.familyName);
   // with the registration: personalised brochure (the client's photos, when imported)
   const [brochure, seller, tpl] = await Promise.all([r.registrationId ? clientBrochurePdf(r.registrationId).then((b) => b.pdf) : sessionBrochurePdf(r.sessionId, client), sellerInfo(), universeText(r.sessionId, 'offers_mail_body')]);
@@ -93,6 +100,7 @@ export async function emailSessionOffers(r: { sessionId: string; sessionName: st
     to: (r.email ?? '').trim(), subject: offersMailSubject(r.sessionName),
     body: offersMailBody({ firstName: r.firstName, client, session: r.sessionName, signature: signatureOf(seller) }, tpl),
     files: [{ name: `offres-${slug(r.sessionName)}-${slug(r.familyName)}.pdf`, bytes: brochure }],
+    log: { familyId: r.familyId ?? null, sessionId: r.sessionId },
   });
 }
 
@@ -100,8 +108,8 @@ export async function emailSessionOffers(r: { sessionId: string; sessionName: st
 export async function emailNoShow(regId: string): Promise<MailResult> {
   const { one, run, nowIso } = await import('./base');
   const { fmtDate } = await import('../lib/format');
-  const r = await one<{ session: string; date: string | null; time: string | null; name: string; first: string | null; email: string | null }>(
-    `SELECT s.name session, COALESCE(r.appt_date, s.date) date, r.appt_time time, f.name, f.contact_first_name first, f.email
+  const r = await one<{ session: string; date: string | null; time: string | null; name: string; first: string | null; email: string | null; fid: string }>(
+    `SELECT f.id fid, s.name session, COALESCE(r.appt_date, s.date) date, r.appt_time time, f.name, f.contact_first_name first, f.email
      FROM session_registrations r JOIN sessions s ON s.id=r.session_id JOIN families f ON f.id=r.family_id WHERE r.id=?`, [regId]);
   if (!r) throw new Error('Inscription introuvable');
   const [seller, tpl] = await Promise.all([sellerInfo(), getSetting('noshow_mail_body')]);
@@ -109,6 +117,7 @@ export async function emailNoShow(regId: string): Promise<MailResult> {
     to: (r.email ?? '').trim(), subject: noshowMailSubject(r.session),
     body: noshowMailBody({ firstName: r.first, client: clientName(r.first, r.name), session: r.session, date: r.date ? fmtDate(r.date) : '', time: r.time, signature: signatureOf(seller) }, tpl),
     files: [],
+    log: { familyId: r.fid },
   });
   await run('UPDATE session_registrations SET noshow_mail_at=? WHERE id=?', [nowIso().slice(0, 10), regId]);
   return res;
