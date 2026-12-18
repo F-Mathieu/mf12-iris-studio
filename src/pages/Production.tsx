@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpToLine, CheckSquare, Copy, Mail, MessageSquare, Phone, ExternalLink, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { SupplierOrderBadge, TaskBadge } from '../components/badges';
-import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionGroups, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
+import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionList, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
 import { listSessions } from '../services/sessions';
 import { listSuppliers } from '../services/suppliers';
 import { brand, productionPdf } from '../services/documents';
@@ -108,7 +108,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   /** Liste de réception : sélection, sinon le filtre de statut choisi, sinon « Commandé fournisseur ». */
   const reception = () => act(async () => {
     const src = sel.length ? tasks.filter((t) => sel.includes(t.id)) : status && !showDeleted && status !== 'open' ? tasks : (data.data ?? []).filter((t) => !t.deleted_at && t.status === 'commande_fournisseur');
-    const g = receptionGroups(src);
+    const g = await receptionList(src);
     if (!g.length) throw new Error('Aucun tirage ni article à recevoir (statut « Commandé fournisseur » ou sélection).');
     const sub = sel.length ? `${sel.length} création(s) sélectionnée(s)` : status && status !== 'open' ? TASK_STATUS[status as TaskStatus] ?? '' : TASK_STATUS.commande_fournisseur;
     return saveFile(`reception-${todayIso()}.pdf`, receptionPdf(await brand(), `${sub} · ${fmtDate(todayIso())}`, g), PDF_FILTER);

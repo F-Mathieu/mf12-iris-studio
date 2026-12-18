@@ -272,24 +272,25 @@ export function supplierOrderPdf(brand: Brand, supplier: string, ref: string | n
 }
 
 /** Liste de réception : articles attendus du fournisseur, classés par client, avec une case à cocher par article. Document interne. */
-export function receptionPdf(brand: Brand, subtitle: string, groups: { family: string; orders: string; sessions: string; lines: { article: string; qty: number; detail: string }[] }[]): Uint8Array {
+export function receptionPdf(brand: Brand, subtitle: string, groups: { family: string; orders: string; sessions: string; contact?: string; lines: { article: string; qty: number; detail: string }[] }[]): Uint8Array {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   header(doc, brand, 'Liste de réception', subtitle);
   let y = 38;
   const total = groups.reduce((s, g) => s + g.lines.reduce((t, l) => t + l.qty, 0), 0);
   doc.setFontSize(9); doc.setTextColor(...GREY);
-  doc.text(`${groups.length} client(s) · ${total} article(s) — cocher chaque article reçu, puis le client quand tout est là.`, 14, y);
+  doc.text(`${groups.length} client(s) · ${total} article(s) — cocher chaque article reçu, puis le client quand tout est là. Document interne.`, 14, y);
   y += 4;
   for (const g of groups) {
     // Un client ne doit pas être coupé entre deux pages (sauf s’il dépasse une page).
-    if (y + 12 + g.lines.length * 7.5 > doc.internal.pageSize.getHeight() - 22 && y > 40) { doc.addPage(); y = 20; }
+    if (y + 12 + (g.contact ? 7 : 0) + g.lines.length * 7.5 > doc.internal.pageSize.getHeight() - 22 && y > 40) { doc.addPage(); y = 20; }
     autoTable(doc, { ...tableStyle, startY: y + 2, margin: { ...tableStyle.margin, top: 20 },
-      head: [[{ content: '', styles: { cellWidth: 9 } }, { content: `${g.family.toUpperCase()}   ·   Cde ${g.orders}`, colSpan: 2, styles: { fontSize: 10.5 } }, { content: g.sessions, styles: { halign: 'right', valign: 'middle', fontStyle: 'normal', fontSize: 8 } }]],
+      head: [[{ content: '', styles: { cellWidth: 9 } }, { content: `${g.family.toUpperCase()}   ·   Cde ${g.orders}`, colSpan: 2, styles: { fontSize: 10.5 } }, { content: g.sessions, styles: { halign: 'right', valign: 'middle', fontStyle: 'normal', fontSize: 8 } }],
+        ...(g.contact ? [[{ content: '', styles: { cellWidth: 9 } }, { content: g.contact, colSpan: 3, styles: { fontStyle: 'normal' as const, fontSize: 9, fillColor: [60, 60, 66] as [number, number, number] } }]] : [])],
       body: g.lines.map((l) => ['', l.article, `× ${l.qty}`, l.detail]) as RowInput[],
       columnStyles: { 0: { cellWidth: 9 }, 1: { cellWidth: 70, fontStyle: 'bold' }, 2: { cellWidth: 14, halign: 'center' }, 3: { textColor: GREY, fontSize: 8.5 } },
       rowPageBreak: 'avoid',
       didDrawCell: (d) => {
-        if (d.column.index !== 0) return;
+        if (d.column.index !== 0 || (d.section === 'head' && d.row.index > 0)) return;
         const s = 3.6, x = d.cell.x + (d.cell.width - s) / 2, yy = d.cell.y + (d.cell.height - s) / 2;
         doc.setDrawColor(d.section === 'head' ? 255 : 90); doc.setLineWidth(0.3); doc.rect(x, yy, s, s);
       } });

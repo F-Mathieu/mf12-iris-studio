@@ -13,7 +13,9 @@ describe('liste de réception', () => {
       t({ kind: 'item', family_id: 'a', family_name: 'Durand', order_number: 'C10', item_product: 'Cadre', item_variant: 'Noir', item_category: 'option', item_qty: 1 }),
       t({ kind: 'item', family_id: 'a', family_name: 'Durand', order_number: 'C11', item_product: 'Fichiers', item_variant: null, item_category: 'numerique', item_qty: 1 }),
       t({ kind: 'item', family_id: 'b', family_name: 'Martin', order_number: 'C12', item_product: 'Tirage', item_variant: '13x18', item_category: 'impression', item_qty: 4 }),
-    ]);
+    ], new Map([['a', { first: 'Julie', phone: '+33626033611', email: 'julie@example.com' }]]));
+    expect(g[0].contact).toBe('Julie   ·   06 26 03 36 11   ·   julie@example.com');
+    expect(g[1].contact).toBe('');
     expect(g.map((x) => x.family)).toEqual(['Durand', 'Martin']);
     expect(g[0]).toMatchObject({ orders: 'C10', lines: [{ article: 'Cadre Noir', qty: 1 }] });
     expect(g[1].orders).toBe('C12');

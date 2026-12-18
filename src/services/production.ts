@@ -188,12 +188,15 @@ export const awaitingCsvRow = (r: Awaited<ReturnType<typeof awaitingValidationRo
 
 /* ---------- reception checklist (articles reçus du fournisseur, classés par client) */
 export interface ReceptionLine { article: string; qty: number; detail: string }
-export interface ReceptionGroup { family: string; orders: string; sessions: string; lines: ReceptionLine[] }
+export interface ReceptionGroup { family: string; orders: string; sessions: string; contact: string; lines: ReceptionLine[] }
+export interface ReceptionContact { first: string | null; phone: string | null; email: string | null }
+/** 06 26 03 36 11 (numéros français), sinon tel quel. */
+export const fmtPhone = (p: string) => { const n = p.replace(/[\s.\-]/g, ''); const m = /^(?:\+33|0)([1-9]\d{8})$/.exec(n); return m ? `0${m[1]}`.replace(/(\d{2})(?=\d)/g, '$1 ') : p; };
 /** Groups the physical articles (tirages, options) of the given tasks by client, for checking a supplier delivery. */
-export function receptionGroups(tasks: Task[]): ReceptionGroup[] {
-  const m = new Map<string, { family: string; orders: Set<string>; sessions: Set<string>; lines: ReceptionLine[] }>();
+export function receptionGroups(tasks: Task[], contacts = new Map<string, ReceptionContact>()): ReceptionGroup[] {
+  const m = new Map<string, { id: string; family: string; orders: Set<string>; sessions: Set<string>; lines: ReceptionLine[] }>();
   for (const t of tasks) {
-    const g = m.get(t.family_id) ?? { family: t.family_name, orders: new Set<string>(), sessions: new Set<string>(), lines: [] };
+    const g = m.get(t.family_id) ?? { id: t.family_id, family: t.family_name, orders: new Set<string>(), sessions: new Set<string>(), lines: [] };
     m.set(t.family_id, g);
     const name = (p: string | null, v: string | null) => [p, v].filter(Boolean).join(' ');
     if (t.kind === 'item') {
@@ -206,6 +209,14 @@ export function receptionGroups(tasks: Task[]): ReceptionGroup[] {
     g.orders.add(t.order_number); g.sessions.add(t.session_name);
   }
   return [...m.values()].filter((g) => g.lines.length)
-    .map((g) => ({ family: g.family, orders: [...g.orders].join(', '), sessions: [...g.sessions].join(', '), lines: g.lines }))
+    .map((g) => { const c = contacts.get(g.id); return { family: g.family, orders: [...g.orders].join(', '), sessions: [...g.sessions].join(', '),
+      contact: c ? [c.first, c.phone && fmtPhone(c.phone), c.email].filter(Boolean).join('   ·   ') : '', lines: g.lines }; })
     .sort((a, b) => a.family.localeCompare(b.family, 'fr', { sensitivity: 'base' }));
+}
+
+/** Liste de réception avec les coordonnées des clients (prénom, téléphone, e-mail) pour les prévenir. */
+export async function receptionList(tasks: Task[]) {
+  const ids = [...new Set(tasks.map((t) => t.family_id))];
+  const rows = ids.length ? await sel<ReceptionContact & { id: string }>(`SELECT id, contact_first_name first, phone, email FROM families WHERE id IN (${ids.map(() => '?').join(',')})`, ids) : [];
+  return receptionGroups(tasks, new Map(rows.map((r) => [r.id, r])));
 }
