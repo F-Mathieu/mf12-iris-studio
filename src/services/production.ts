@@ -185,3 +185,27 @@ export const awaitingCsvRow = (r: Awaited<ReturnType<typeof awaitingValidationRo
   r.family, r.first ?? '', r.phone ?? '', r.email ?? '', r.session, fmt(r.session_date), [fmt(r.appt_date), r.appt_time ?? ''].filter(Boolean).join(' '), r.ext_ref ?? '', r.participants ?? '',
   r.order_number, r.tasks, fmt(r.bat_sent), r.waiting_days ?? '', eur(r.total_cents), eur(Math.max(0, r.total_cents - r.paid)), r.family_notes ?? '',
 ];
+
+/* ---------- reception checklist (articles reçus du fournisseur, classés par client) */
+export interface ReceptionLine { article: string; qty: number; detail: string }
+export interface ReceptionGroup { family: string; orders: string; sessions: string; lines: ReceptionLine[] }
+/** Groups the physical articles (tirages, options) of the given tasks by client, for checking a supplier delivery. */
+export function receptionGroups(tasks: Task[]): ReceptionGroup[] {
+  const m = new Map<string, { family: string; orders: Set<string>; sessions: Set<string>; lines: ReceptionLine[] }>();
+  for (const t of tasks) {
+    const g = m.get(t.family_id) ?? { family: t.family_name, orders: new Set<string>(), sessions: new Set<string>(), lines: [] };
+    m.set(t.family_id, g);
+    const name = (p: string | null, v: string | null) => [p, v].filter(Boolean).join(' ');
+    if (t.kind === 'item') {
+      if (t.item_category !== 'impression' && t.item_category !== 'option') continue;
+      g.lines.push({ article: name(t.item_product, t.item_variant), qty: t.item_qty ?? 1, detail: [taskPhotos(t), t.notes].filter(Boolean).join(' — ') });
+    } else {
+      const crea = [t.style_name, t.iris_count ? `${t.iris_count} iris` : null, t.participant_names].filter(Boolean).join(' · ');
+      for (const i of t.items) if (i.category === 'impression' || i.category === 'option') g.lines.push({ article: name(i.product_name, i.variant_name), qty: i.qty, detail: crea });
+    }
+    g.orders.add(t.order_number); g.sessions.add(t.session_name);
+  }
+  return [...m.values()].filter((g) => g.lines.length)
+    .map((g) => ({ family: g.family, orders: [...g.orders].join(', '), sessions: [...g.sessions].join(', '), lines: g.lines }))
+    .sort((a, b) => a.family.localeCompare(b.family, 'fr', { sensitivity: 'base' }));
+}

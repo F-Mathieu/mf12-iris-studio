@@ -3,11 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpToLine, CheckSquare, Copy, Mail, MessageSquare, Phone, ExternalLink, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { SupplierOrderBadge, TaskBadge } from '../components/badges';
-import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
+import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionGroups, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
 import { listSessions } from '../services/sessions';
 import { listSuppliers } from '../services/suppliers';
 import { brand, productionPdf } from '../services/documents';
-import { supplierOrderPdf } from '../lib/pdf';
+import { receptionPdf, supplierOrderPdf } from '../lib/pdf';
 import { toCsv } from '../lib/csv';
 import { saveFile, PDF_FILTER } from '../lib/files';
 import { eur } from '../lib/money';
@@ -105,6 +105,14 @@ function TasksView({ sessionId }: { sessionId?: string }) {
     return ok ? rows.length : 0;
   }, (n) => (n ? `${n} client(s) à relancer exporté(s)` : 'Export annulé'));
   const pdf = () => act(async () => saveFile(`fiche-production-${todayIso()}.pdf`, await productionPdf({ sessionId, taskIds: sel.length ? sel : tasks.map((t) => t.id) }, sel.length ? `${sel.length} création(s)` : 'Toutes les créations'), PDF_FILTER), 'Fiche de production enregistrée');
+  /** Liste de réception : sélection, sinon le filtre de statut choisi, sinon « Commandé fournisseur ». */
+  const reception = () => act(async () => {
+    const src = sel.length ? tasks.filter((t) => sel.includes(t.id)) : status && !showDeleted && status !== 'open' ? tasks : (data.data ?? []).filter((t) => !t.deleted_at && t.status === 'commande_fournisseur');
+    const g = receptionGroups(src);
+    if (!g.length) throw new Error('Aucun tirage ni article à recevoir (statut « Commandé fournisseur » ou sélection).');
+    const sub = sel.length ? `${sel.length} création(s) sélectionnée(s)` : status && status !== 'open' ? TASK_STATUS[status as TaskStatus] ?? '' : TASK_STATUS.commande_fournisseur;
+    return saveFile(`reception-${todayIso()}.pdf`, receptionPdf(await brand(), `${sub} · ${fmtDate(todayIso())}`, g), PDF_FILTER);
+  }, 'Liste de réception enregistrée');
   const groups = (() => {
     const key = (t: Task) => (group === 'session' ? t.session_name : group === 'family' ? t.family_name : group === 'style' ? t.style_name ?? t.item_product ?? '—' : TASK_STATUS[t.status]);
     const m = new Map<string, Task[]>();
@@ -163,6 +171,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
             title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''}</Button>); })()}
         <DeliveriesButton />
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>
+        <Button variant="ghost" icon={<Truck className="size-4" />} onClick={reception} title="Articles commandés au fournisseur, classés par client, avec une case à cocher par article (sélection, sinon statut filtré, sinon « Commandé fournisseur »)">Liste de réception</Button>
         <Button icon={<FileDown className="size-4" />} onClick={pdf}>Fiche de production</Button>
       </div>
       {!tasks.length && <Card><Empty icon={<Wand2 className="size-5" />} title={showDeleted ? 'Aucune tâche supprimée' : 'Rien à produire'} text={showDeleted ? 'Les tâches supprimées du suivi apparaissent ici et peuvent être restaurées.' : 'Les tâches apparaissent à la validation des commandes.'} /></Card>}
