@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { TodoPanel } from '../components/TodoList';
 import { toast } from 'sonner';
-import { Ban, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Ban, CalendarDays, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderBadge, PayBadge } from '../components/badges';
 import { confirmAndDeleteOrder } from '../components/deleteOrder';
@@ -156,7 +156,8 @@ export default function OrderDetail() {
           <Card>
             <CardHeader title="Règlements" subtitle="Aucun encaissement n’est effectué par l’application." actions={o.status === 'validee' && balance > 0 && <Button size="sm" variant="gold" icon={<Plus className="size-3.5" />} onClick={() => setPayOpen(true)}>Règlement</Button>} />
             <div className="px-5 py-4">
-              <div className="flex justify-between text-[13.5px]"><span className="text-mist-400">Encaissé</span><span className="font-medium tabular">{eur(o.paid_cents)}</span></div>
+              <div className="flex justify-between text-[13.5px]"><span className="text-mist-400">{payments.some((p) => p.cash_on && !p.cashed_at) ? 'Réglé' : 'Encaissé'}</span><span className="font-medium tabular">{eur(o.paid_cents)}</span></div>
+              {(() => { const w = payments.filter((p) => p.cash_on && !p.cashed_at).reduce((t, p) => t + p.amount_cents, 0); return w > 0 && <div className="flex justify-between text-[12.5px] text-amber-300"><span>dont chèque(s) à encaisser</span><span className="tabular">{eur(w)}</span></div>; })()}
               <div className="mt-1 flex justify-between text-[15px]"><span className="text-mist-400">Solde restant</span><span className={balance > 0 ? 'font-semibold text-amber-300 tabular' : 'font-semibold text-emerald-300 tabular'}>{eur(balance)}</span></div>
               {o.status === 'validee' && balance > 0 && (
                 <div className="mt-3 grid grid-cols-2 gap-2">
@@ -180,15 +181,22 @@ export default function OrderDetail() {
             </div>
             <div className="divide-y divide-ink-700/50 border-t border-ink-700">
               {payments.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px]">
-                  <span className="text-mist-400 tabular">{fmtDate(p.paid_at)}</span><Badge tone={p.gift_card_id ? 'gold' : undefined}>{paymentLabel(p)}</Badge>
-                  {p.cash_on && (p.cashed_at
-                    ? <Badge tone="green" title={`Encaissement prévu le ${fmtDate(p.cash_on)}`}>Encaissé le {fmtDate(p.cashed_at)}</Badge>
-                    : <><Badge tone="amber">À encaisser le {fmtDate(p.cash_on)}</Badge>
-                      <input type="date" title="Changer la date d’encaissement" className="w-[22px] cursor-pointer bg-transparent text-mist-400 [color-scheme:dark]" value={p.cash_on} onChange={(e) => e.target.value && act(() => setChequeCashOn(p.id, e.target.value).then(d.reload), 'Date d’encaissement modifiée')} />
-                      <Button size="sm" variant="subtle" onClick={() => act(() => markChequeCashed(p.id).then(d.reload), 'Chèque marqué encaissé')}>Encaissé</Button></>)}
-                  <span className="flex-1 truncate text-mist-400">{p.gift_card_id ? p.note?.replace(/^Bon cadeau /, '') : p.note}</span><span className="font-medium tabular">{eur(p.amount_cents)}</span>
-                  <IconButton title="Supprimer ce règlement" onClick={async () => (await confirm({ title: 'Supprimer ce règlement ?', danger: true, confirm: 'Supprimer' })) && act(() => deletePayment(p.id).then(d.reload))}><Trash2 className="size-3.5" /></IconButton>
+                <div key={p.id} className="px-5 py-2.5 text-[13px]">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="shrink-0 text-mist-400 tabular">{fmtDate(p.paid_at)}</span><Badge tone={p.gift_card_id ? 'gold' : undefined}>{paymentLabel(p)}</Badge>
+                    <span className="min-w-0 flex-1 truncate text-mist-400">{p.gift_card_id ? p.note?.replace(/^Bon cadeau /, '') : p.note}</span><span className="shrink-0 whitespace-nowrap font-medium tabular">{eur(p.amount_cents)}</span>
+                    <IconButton title="Supprimer ce règlement" onClick={async () => (await confirm({ title: 'Supprimer ce règlement ?', danger: true, confirm: 'Supprimer' })) && act(() => deletePayment(p.id).then(d.reload))}><Trash2 className="size-3.5" /></IconButton>
+                  </div>
+                  {p.cash_on && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {p.cashed_at
+                        ? <Badge tone="green" title={`Encaissement prévu le ${fmtDate(p.cash_on)}`}>Encaissé le {fmtDate(p.cashed_at)}</Badge>
+                        : <><Badge tone="amber">À encaisser le {fmtDate(p.cash_on)}</Badge>
+                          <label title="Changer la date d’encaissement" className="relative flex size-7 cursor-pointer items-center justify-center rounded-md text-mist-400 hover:bg-ink-700 hover:text-mist-100"><CalendarDays className="size-3.5" />
+                            <input type="date" className="absolute inset-0 cursor-pointer opacity-0" value={p.cash_on} onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* ignoré */ } }} onChange={(e) => e.target.value && act(() => setChequeCashOn(p.id, e.target.value).then(d.reload), 'Date d’encaissement modifiée')} /></label>
+                          <div className="flex-1" />
+                          <Button size="sm" variant="subtle" onClick={() => act(() => markChequeCashed(p.id).then(d.reload), 'Chèque marqué encaissé')}>Encaissé</Button></>}
+                    </div>)}
                 </div>
               ))}
             </div>
