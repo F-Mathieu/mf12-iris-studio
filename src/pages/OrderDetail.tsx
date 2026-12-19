@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Ban, CalendarDays, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderBadge, PayBadge } from '../components/badges';
+import { OrderStepSelect } from '../components/OrderStepSelect';
 import { confirmAndDeleteOrder } from '../components/deleteOrder';
 import { defaultLinkDays, linkExpiry } from '../services/deliveries';
 import { addPayment, cancelOrder, deletePayment, markChequeCashed, setChequeCashOn, duplicateOrder, getOrderDetail, PAYMENT_METHODS, paymentLabel, setPaymentPlan, type PaymentMethod } from '../services/orders';
@@ -90,7 +91,7 @@ export default function OrderDetail() {
   return (
     <>
       <PageHeader back={() => nav(-1)} title={<>Commande <span className="font-mono text-[28px]">{o.number}</span></>}
-        subtitle={<div className="flex items-center gap-3"><OrderBadge s={o.status} />{o.status === 'validee' && <PayBadge total={o.total_cents} paid={o.paid_cents} />}<button type="button" title="Ouvrir la fiche client" className="underline decoration-mist-500/50 underline-offset-2 hover:text-gold-300" onClick={() => setFamOpen(true)}>{[o.contact_first_name, o.family_name].filter(Boolean).join(' ')}</button><span>{o.session_name} · {fmtDate(o.validated_at ?? o.created_at)}</span></div>}
+        subtitle={<div className="flex items-center gap-3"><OrderBadge s={o.status} />{o.status === 'validee' && <PayBadge total={o.total_cents} paid={o.paid_cents} />}{o.status === 'validee' && o.prod_statuses && <OrderStepSelect orderId={o.id} statuses={o.prod_statuses} onChanged={d.reload} className="h-7" />}<button type="button" title="Ouvrir la fiche client" className="underline decoration-mist-500/50 underline-offset-2 hover:text-gold-300" onClick={() => setFamOpen(true)}>{[o.contact_first_name, o.family_name].filter(Boolean).join(' ')}</button><span>{o.session_name} · {fmtDate(o.validated_at ?? o.created_at)}</span></div>}
         actions={<>
           {o.status === 'validee' && <Button icon={<Mail className="size-4" />} onClick={() => sendMail()}>Envoyer par e-mail</Button>}
           {o.status === 'brouillon' && <Button icon={<Mail className="size-4" />} onClick={sendRecap}>Envoyer le récap par e-mail</Button>}

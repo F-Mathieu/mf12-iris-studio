@@ -11,6 +11,7 @@ import { listSessions } from '../services/sessions';
 import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { TASK_STATUS, FULL_FLOW } from '../services/production';
+import { OrderStepSelect } from '../components/OrderStepSelect';
 import { toCsv } from '../lib/csv';
 import { CSV_FILTER, saveFile } from '../lib/files';
 import { todayIso } from '../lib/ids';
@@ -93,7 +94,7 @@ export function OrdersTable({ sessionId }: { sessionId?: string }) {
             { key: 'i', header: 'Articles', align: 'right', cell: (r) => r.items_count },
             { key: 'st', header: 'Statut', cell: (r) => <OrderBadge s={r.status} /> },
             { key: 'p', header: 'Règlement', cell: (r) => (r.status === 'validee' ? <PayBadge total={r.total_cents} paid={r.paid_cents} /> : null) },
-            { key: 'pp', header: 'Postproduction', cell: (r) => <span className="text-[12px] text-mist-300">{prodLabels(r).join(' · ')}</span> },
+            { key: 'pp', header: 'Postproduction', cell: (r) => (r.status === 'validee' && r.prod_statuses ? <OrderStepSelect orderId={r.id} statuses={r.prod_statuses} onChanged={reload} /> : null) },
             { key: 't', header: 'Total', align: 'right', sort: (r) => r.total_cents, cell: (r) => <span className="font-medium">{eur(r.total_cents)}</span> },
             { key: 'del', header: '', align: 'right', cell: (r) => <span onClick={(e) => e.stopPropagation()}><IconButton title={r.status === 'brouillon' ? 'Supprimer le brouillon' : 'Supprimer la commande'} onClick={async () => { if (await confirmAndDeleteOrder(confirm, r)) reload(); }}><Trash2 className="size-4" /></IconButton></span> },
             { key: 'b', header: 'Solde', align: 'right', sort: (r) => r.total_cents - r.paid_cents, cell: (r) => (r.status === 'validee' && r.total_cents - r.paid_cents > 0 ? <span className="text-amber-300">{eur(r.total_cents - r.paid_cents)}</span> : '') },

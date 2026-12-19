@@ -772,6 +772,22 @@ describe('rentabilité micro-entreprise', () => {
 });
 
 describe('compta', () => {
+  it('étape de la commande depuis Commandes : toutes les tâches, sans étapes de tirage pour le numérique', async () => {
+    const { setOrderStep, orderStep } = await import('../services/production');
+    const { getOrderDetail } = await import('../services/orders');
+    const x = await setupSale();
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [
+      { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 0 },
+      { key: uid(), variantId: x.fusionHdV.id, productId: x.fusionHd.id, category: 'numerique', productName: 'Fusion HD', variantName: null, qty: 1, unitPriceCents: 3000, unitCostCents: 0 }] }, 'validee');
+    const steps = async () => (await sel<{ status: string }>('SELECT status FROM production_tasks WHERE order_id=? ORDER BY status', [o.id])).map((r) => r.status);
+    expect(orderStep((await getOrderDetail(o.id))!.order.prod_statuses)).toBe('a_realiser');
+    expect(await setOrderStep(o.id, 'commande_fournisseur')).toBe(1);   // le fichier numérique reste à son étape
+    expect(await steps()).toEqual(['a_realiser', 'commande_fournisseur']);
+    expect(await setOrderStep(o.id, 'livre')).toBe(2);
+    expect(await steps()).toEqual(['livre', 'livre']);
+    expect(orderStep('livre,recu')).toBe('recu');
+  });
+
   it('chèque à encaisser plus tard : commande payée, hors compta jusqu’à « Encaissé »', async () => {
     const { receipts, declarationFor } = await import('../services/compta');
     const { deferredCheques, markChequeCashed, setChequeCashOn, getOrderDetail } = await import('../services/orders');

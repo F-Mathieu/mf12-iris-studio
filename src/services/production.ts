@@ -220,3 +220,22 @@ export async function receptionList(tasks: Task[]) {
   const rows = ids.length ? await sel<ReceptionContact & { id: string }>(`SELECT id, contact_first_name first, phone, email FROM families WHERE id IN (${ids.map(() => '?').join(',')})`, ids) : [];
   return receptionGroups(tasks, new Map(rows.map((r) => [r.id, r])));
 }
+
+/* ---------- étape de postproduction d’une commande entière (depuis Commandes) */
+/** Étape la moins avancée des tâches de la commande (null si aucune tâche). */
+export function orderStep(statuses: string | null | undefined): TaskStatus | null {
+  const s = (statuses ?? '').split(',');
+  return FULL_FLOW.find((k) => s.includes(k)) ?? null;
+}
+/** Passe toutes les tâches de la commande à cette étape. Les créations sans impression ne prennent pas les étapes
+ *  propres aux tirages (impression à commander, commandé fournisseur, reçu) : elles restent où elles sont. */
+export async function setOrderStep(orderId: string, status: TaskStatus) {
+  const rows = await sel<{ id: string; print: number }>(
+    `SELECT t.id, CASE WHEN t.kind='item' THEN (SELECT i.category='impression' FROM order_items i WHERE i.id=t.order_item_id)
+       ELSE EXISTS (SELECT 1 FROM order_items i WHERE i.composition_id=t.composition_id AND i.category='impression') END print
+     FROM production_tasks t WHERE t.order_id=? AND t.deleted_at IS NULL`, [orderId]);
+  const ids = rows.filter((r) => r.print || DIGITAL_FLOW.includes(status)).map((r) => r.id);
+  if (!ids.length) throw new Error('Aucune tâche concernée par cette étape (commande sans tirage).');
+  await setTaskStatus(ids, status);
+  return ids.length;
+}
