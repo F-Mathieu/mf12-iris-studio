@@ -279,7 +279,7 @@ export async function duplicateOrder(id: string): Promise<string> {
 }
 
 /* ---------- detail & payments */
-export interface Payment { id: string; order_id: string; amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null; gift_card_id?: string | null }
+export interface Payment { id: string; order_id: string; amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null; gift_card_id?: string | null; cash_on?: string | null; cashed_at?: string | null }
 /** « Bon cadeau » for a payment made with a gift card, otherwise the method. */
 export const paymentLabel = (p: { method: PaymentMethod; gift_card_id?: string | null }) => (p.gift_card_id ? 'Bon cadeau' : PAYMENT_METHODS[p.method] ?? p.method);
 export async function getOrderDetail(id: string) {
@@ -306,15 +306,17 @@ export async function setOrderSupplierCost(orderId: string, d: { cents: number |
   ]);
 }
 
-export async function addPayment(orderId: string, p: { amount_cents: number; method: PaymentMethod; paid_at: string; note?: string | null; gift_card_id?: string | null }) {
+export async function addPayment(orderId: string, p: { amount_cents: number; method: PaymentMethod; paid_at: string; note?: string | null; gift_card_id?: string | null; cash_on?: string | null }) {
   if (!(p.amount_cents > 0)) throw new Error('Montant invalide.');
+  if (p.cash_on && p.method !== 'cheque') throw new Error('Seul un chèque peut être encaissé plus tard.');
+  if (p.cash_on && p.cash_on < p.paid_at.slice(0, 10)) throw new Error('La date d’encaissement doit suivre la date de remise du chèque.');
   const o = await one<{ total_cents: number; status: string; paid: number }>(
     'SELECT total_cents, status, COALESCE((SELECT sum(amount_cents) FROM payments WHERE order_id=o.id),0) paid FROM orders o WHERE id=?', [orderId]);
   if (!o) throw new Error('Commande introuvable');
   if (o.status === 'annulee') throw new Error('Commande annulée.');
   if (o.paid + p.amount_cents > o.total_cents) throw new Error(`Le montant dépasse le solde restant (${((o.total_cents - o.paid) / 100).toFixed(2).replace('.', ',')} €).`);
   const id = uid();
-  await batch([insertStmt('payments', { id, order_id: orderId, ...p, note: p.note ?? null, gift_card_id: p.gift_card_id ?? null, created_at: nowIso() }),
+  await batch([insertStmt('payments', { id, order_id: orderId, ...p, note: p.note ?? null, gift_card_id: p.gift_card_id ?? null, cash_on: p.cash_on || null, created_at: nowIso() }),
     auditStmt('payment', orderId, 'payment_add', p)]);
   if (o.status === 'validee' && o.paid + p.amount_cents >= o.total_cents && o.total_cents > 0) await (await import('./automations')).runAutomations('order_paid', orderId);
 }
@@ -322,6 +324,25 @@ export async function deletePayment(id: string) {
   const p = await one<Payment>('SELECT * FROM payments WHERE id=?', [id]);
   if (!p) return;
   await batch([{ sql: 'DELETE FROM payments WHERE id=?', params: [id] }, auditStmt('payment', p.order_id, 'payment_delete', p)]);
+}
+/* ---------- chèques à encaisser plus tard */
+export interface DeferredCheque { id: string; order_id: string; order_number: string; family: string; amount_cents: number; paid_at: string; cash_on: string; note: string | null }
+/** Chèques remis mais pas encore encaissés (date prévue la plus proche d’abord). */
+export const deferredCheques = () => sel<DeferredCheque>(
+  `SELECT p.id, p.order_id, o.number order_number, f.name family, p.amount_cents, p.paid_at, p.cash_on, p.note FROM payments p JOIN orders o ON o.id=p.order_id JOIN families f ON f.id=o.family_id
+   WHERE p.cash_on IS NOT NULL AND p.cashed_at IS NULL ORDER BY p.cash_on, f.name COLLATE NOCASE`);
+/** Marque un chèque comme encaissé (déposé à la banque). */
+export async function markChequeCashed(id: string, date = nowIso().slice(0, 10)) {
+  const p = await one<Payment>('SELECT * FROM payments WHERE id=?', [id]);
+  if (!p) throw new Error('Règlement introuvable.');
+  await batch([updateStmt('payments', id, { cashed_at: date }), auditStmt('payment', p.order_id, 'cheque_encaisse', { id, amount_cents: p.amount_cents, date })]);
+}
+/** Change la date prévue d’encaissement d’un chèque. */
+export async function setChequeCashOn(id: string, date: string) {
+  const p = await one<Payment>('SELECT * FROM payments WHERE id=?', [id]);
+  if (!p) throw new Error('Règlement introuvable.');
+  if (!date) throw new Error('Date invalide.');
+  await batch([updateStmt('payments', id, { cash_on: date }), auditStmt('payment', p.order_id, 'cheque_date', { id, date })]);
 }
 export const setPaymentPlan = (orderId: string, due: string | null, note: string | null) =>
   batch([updateStmt('orders', orderId, { payment_due_date: due, payment_note: note, updated_at: nowIso() })]);

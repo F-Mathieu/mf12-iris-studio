@@ -4,6 +4,7 @@ import { AlertTriangle, Check, Download, FileDown, Plus, Trash2 } from 'lucide-r
 import { Badge, Button, Card, CardHeader, DataTable, Field, IconButton, Input, Loading, MoneyInput, PageHeader, Select, Stat, Tabs, useAsync, useConfirm } from '../components/ui';
 import { addGeneralExpense, declarationFor, deleteDeclaration, deleteGeneralExpense, GENERAL_EXPENSE_CATEGORIES, listDeclarations, nextDeclaration, purchases, receipts, recordDeclaration, setDeclarationPaid, yearSummary, type GeneralExpenseCategory } from '../services/compta';
 import { brand } from '../services/documents';
+import { deferredCheques, markChequeCashed } from '../services/orders';
 import { receiptsBookPdf } from '../lib/pdf';
 import { toCsv } from '../lib/csv';
 import { dueDateOf, toEuros } from '../lib/compta';
@@ -108,13 +109,28 @@ function GapCheck({ from, to, declared }: { from: string; to: string; declared: 
 const yearStart = () => `${todayIso().slice(0, 4)}-01-01`;
 
 function ReceiptsTab() {
+  const nav = useNavigate();
   const [f, setF] = useState({ from: yearStart(), to: todayIso() });
   const rows = useAsync(() => receipts(f.from, f.to), [f.from, f.to]);
   const total = (rows.data ?? []).reduce((s, r) => s + r.amount_cents, 0);
   const csv = () => act(() => saveFile(`livre-des-recettes-${f.from}-${f.to}.csv`, toCsv(['Date', 'Client', 'Référence (facture / commande)', 'Nature', 'Mode de règlement', 'Montant'],
     (rows.data ?? []).map((r) => [r.date, r.client, r.invoice ?? `Commande ${r.order_number}`, r.sales_cents ? 'Prestation + vente' : 'Prestation de services', r.method, (r.amount_cents / 100).toFixed(2).replace('.', ',')])), CSV_FILTER), 'Livre des recettes exporté');
   const pdf = () => act(async () => saveFile(`livre-des-recettes-${f.from}-${f.to}.pdf`, receiptsBookPdf(await brand(), f.from, f.to, rows.data ?? []), PDF_FILTER), 'Livre des recettes enregistré');
+  const cheques = useAsync(() => deferredCheques(), []);
+  const cashed = (id: string) => act(() => markChequeCashed(id).then(() => { cheques.reload(); rows.reload(); }), 'Chèque encaissé : ajouté au livre des recettes');
   return (
+    <div className="space-y-5">
+    {(cheques.data?.length ?? 0) > 0 && (
+      <Card>
+        <CardHeader title="Chèques à encaisser" subtitle="Commandes payées par chèque différé : hors livre des recettes et hors chiffre à déclarer jusqu’à ce que vous cliquiez « Encaissé » (ils y entrent à cette date)." />
+        <DataTable rows={cheques.data!} rowKey={(c) => c.id} columns={[
+          { key: 'd', header: 'À encaisser le', sort: (c) => c.cash_on, cell: (c) => <span className={c.cash_on <= todayIso() ? 'font-medium text-amber-300' : ''}>{fmtDate(c.cash_on)}</span> },
+          { key: 'c', header: 'Client', sort: (c) => c.family, cell: (c) => <div><div>{c.family}</div><div className="text-[12px] text-mist-400">Remis le {fmtDate(c.paid_at)}{c.note ? ` · ${c.note}` : ''}</div></div> },
+          { key: 'o', header: 'Commande', cell: (c) => <button className="font-mono text-[12px] text-gold-300 hover:underline" onClick={() => nav(`/commandes/${c.order_id}`)}>{c.order_number}</button> },
+          { key: 'a', header: 'Montant', align: 'right', sort: (c) => c.amount_cents, cell: (c) => eur(c.amount_cents) },
+          { key: 'x', header: '', align: 'right', cell: (c) => <Button size="sm" variant="subtle" onClick={() => cashed(c.id)}>Encaissé</Button> },
+        ]} />
+      </Card>)}
     <Card>
       <CardHeader title="Livre des recettes" subtitle="Obligatoire en micro-entreprise : chaque encaissement, dans l’ordre chronologique (rempli automatiquement depuis les règlements des commandes)."
         actions={<><Button size="sm" icon={<Download className="size-3.5" />} onClick={csv}>CSV</Button><Button size="sm" icon={<FileDown className="size-3.5" />} onClick={pdf}>PDF</Button></>} />
@@ -131,6 +147,7 @@ function ReceiptsTab() {
         { key: 'a', header: 'Montant', align: 'right', sort: (r) => r.amount_cents, cell: (r) => eur(r.amount_cents) },
       ]} />}
     </Card>
+    </div>
   );
 }
 

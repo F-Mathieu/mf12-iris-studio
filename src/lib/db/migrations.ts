@@ -606,6 +606,10 @@ INSERT OR IGNORE INTO todo_labels (id, name, color, sort) VALUES ('tl_fidelite',
   /* 49 — tutoiement du client (e-mails, SMS et devis au « tu ») */ `
 ALTER TABLE families ADD COLUMN tutoie INTEGER NOT NULL DEFAULT 0;
 `,
+  /* 50 — chèque à encaisser plus tard : la commande est payée, le chèque attend la date prévue (cash_on) puis est marqué encaissé (cashed_at). */ `
+ALTER TABLE payments ADD COLUMN cash_on TEXT;
+ALTER TABLE payments ADD COLUMN cashed_at TEXT;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

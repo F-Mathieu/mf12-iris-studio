@@ -772,6 +772,34 @@ describe('rentabilité micro-entreprise', () => {
 });
 
 describe('compta', () => {
+  it('chèque à encaisser plus tard : commande payée, hors compta jusqu’à « Encaissé »', async () => {
+    const { receipts, declarationFor } = await import('../services/compta');
+    const { deferredCheques, markChequeCashed, setChequeCashOn, getOrderDetail } = await import('../services/orders');
+    const { requiredActions } = await import('../services/actions');
+    const { cashForecast } = await import('../services/agenda');
+    const x = await setupSale();
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id),
+      items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 }] }, 'validee');
+    await expect(addPayment(o.id, { amount_cents: 18900, method: 'carte', paid_at: '2027-02-01', cash_on: '2027-03-01' })).rejects.toThrow('chèque');
+    await expect(addPayment(o.id, { amount_cents: 18900, method: 'cheque', paid_at: '2027-02-01', cash_on: '2027-01-01' })).rejects.toThrow('suivre');
+    await addPayment(o.id, { amount_cents: 18900, method: 'cheque', paid_at: '2027-02-01', cash_on: '2027-03-01', note: 'BNP 1234' });
+    const det = await getOrderDetail(o.id);
+    expect(det!.order.paid_cents).toBe(18900);                       // commande payée
+    expect(await receipts('2027-01-01', '2027-12-31')).toEqual([]);  // hors livre des recettes
+    expect((await declarationFor('2027-01-01', '2027-12-31')).total_cents).toBe(0);
+    const [c] = await deferredCheques();
+    expect(c).toMatchObject({ amount_cents: 18900, cash_on: '2027-03-01' });
+    expect((await cashForecast('2027-02-15')).d30_cents).toBe(18900);
+    expect((await requiredActions('2027-02-15')).list.some((a) => a.kind === 'cheque')).toBe(false);
+    await setChequeCashOn(c.id, '2027-02-10');
+    expect((await requiredActions('2027-02-15')).list.find((a) => a.kind === 'cheque')?.title).toContain('à encaisser');
+    await markChequeCashed(c.id, '2027-02-16');
+    expect(await deferredCheques()).toEqual([]);
+    const book = await receipts('2027-01-01', '2027-12-31');
+    expect(book.map((r) => [r.date, r.amount_cents, r.method])).toEqual([['2027-02-16', 18900, 'Chèque différé']]);
+    expect((await declarationFor('2027-02-01', '2027-02-28')).total_cents).toBe(18900);
+  });
+
   it('livre des recettes = encaissements datés ; déclaration figée ; chevauchement refusé ; dépenses ; bilan', async () => {
     const { receipts, declarationFor, recordDeclaration, listDeclarations, addGeneralExpense, purchases, yearSummary, nextDeclaration } = await import('../services/compta');
     const { setSetting } = await import('../services/base');

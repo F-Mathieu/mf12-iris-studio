@@ -175,7 +175,7 @@ function MoneyCard({ data, onCompta, onOrders }: { data: { year: Awaited<ReturnT
         </div>
       </Card>
       <Card>
-        <CardHeader title="Trésorerie à venir" subtitle="Échéances restant dues des commandes validées (acomptes, soldes, paiements en plusieurs fois)." />
+        <CardHeader title="Trésorerie à venir" subtitle="Échéances restant dues des commandes validées (acomptes, soldes, paiements en plusieurs fois) et chèques à encaisser à leur date." />
         <div className="grid grid-cols-2 gap-2.5 px-5 py-4">
           {tile('En retard', c.overdue_cents, c.overdue_cents ? 'text-red-300' : '')}
           {tile('Sous 30 jours', c.d30_cents, 'text-emerald-300')}
@@ -188,7 +188,7 @@ function MoneyCard({ data, onCompta, onOrders }: { data: { year: Awaited<ReturnT
   );
 }
 
-const KIND_TONE: Record<RequiredAction['kind'], 'red' | 'amber' | 'blue' | 'violet' | 'neutral' | 'gold'> = {
+const KIND_TONE: Record<RequiredAction['kind'], 'red' | 'amber' | 'blue' | 'violet' | 'neutral' | 'gold'> = { cheque: 'gold',
   urgent: 'red', sauvegarde: 'red', livraison: 'amber', lien: 'amber', brouillon: 'gold', fournisseur: 'blue', seance: 'violet',
 };
 

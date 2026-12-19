@@ -7,11 +7,11 @@ import { getSettings, sel, setSetting } from './base';
 import { addDays } from '../lib/compta';
 import { todayIso } from '../lib/ids';
 
-export type ActionKind = 'brouillon' | 'livraison' | 'lien' | 'urgent' | 'fournisseur' | 'seance' | 'sauvegarde';
+export type ActionKind = 'cheque' | 'brouillon' | 'livraison' | 'lien' | 'urgent' | 'fournisseur' | 'seance' | 'sauvegarde';
 export interface RequiredAction { key: string; kind: ActionKind; title: string; detail: string | null; since: string; days: number; late: boolean; link: string | null }
 
 export const ACTION_KIND_LABEL: Record<ActionKind, string> = {
-  urgent: 'Tâche urgente', livraison: 'À livrer', lien: 'Lien qui expire', brouillon: 'Panier non validé', fournisseur: 'Commande fournisseur', seance: 'Séance sans suite', sauvegarde: 'Sauvegarde',
+  cheque: 'Chèque à encaisser', urgent: 'Tâche urgente', livraison: 'À livrer', lien: 'Lien qui expire', brouillon: 'Panier non validé', fournisseur: 'Commande fournisseur', seance: 'Séance sans suite', sauvegarde: 'Sauvegarde',
 };
 
 /** Delays (days) and their settings keys. */
@@ -57,6 +57,12 @@ export async function requiredActions(today = todayIso()): Promise<{ list: Requi
   for (const l of (await sentLinks(today)).filter((x) => x.state === 'bientot' && !x.resent_at))
     out.push({ key: `lien:${l.order_id}:${l.expires_at}`, kind: 'lien', title: `${l.family} — lien de téléchargement ${l.days_left === 0 ? 'expire aujourd’hui' : `expire dans ${l.days_left} j`}`,
       detail: `Commande ${l.number} · rappelez au client de télécharger ses fichiers (Postproduction → Livraisons)`, since: l.delivered_at, days: daysBetween(l.delivered_at, today), late: (l.days_left ?? 0) <= 1, link: `/commandes/${l.order_id}` });
+
+  // deferred cheques whose cashing date has come
+  const { deferredCheques } = await import('./orders');
+  for (const c of (await deferredCheques()).filter((x) => x.cash_on <= today))
+    push({ key: `cheque:${c.id}:${c.cash_on}`, kind: 'cheque', title: `${c.family} — chèque de ${(c.amount_cents / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })} à encaisser`,
+      detail: `Prévu le ${c.cash_on.split('-').reverse().join('/')} · commande ${c.order_number}${c.note ? ` · ${c.note}` : ''}`, since: c.cash_on, link: `/commandes/${c.order_id}` }, 0);
 
   // tasks marked « Urgent » in postproduction
   for (const t of await sel<{ id: string; order_id: string; family: string; what: string | null; updated_at: string }>(

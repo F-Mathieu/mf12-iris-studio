@@ -4,11 +4,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { TodoPanel } from '../components/TodoList';
 import { toast } from 'sonner';
 import { Ban, Copy, CreditCard, Eye, EyeOff, FileDown, FileSignature, Gift, Mail, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, useAsync, useConfirm, cx } from '../components/ui';
+import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Textarea, Toggle, useAsync, useConfirm, cx } from '../components/ui';
 import { OrderBadge, PayBadge } from '../components/badges';
 import { confirmAndDeleteOrder } from '../components/deleteOrder';
 import { defaultLinkDays, linkExpiry } from '../services/deliveries';
-import { addPayment, cancelOrder, deletePayment, duplicateOrder, getOrderDetail, PAYMENT_METHODS, paymentLabel, setPaymentPlan, type PaymentMethod } from '../services/orders';
+import { addPayment, cancelOrder, deletePayment, markChequeCashed, setChequeCashOn, duplicateOrder, getOrderDetail, PAYMENT_METHODS, paymentLabel, setPaymentPlan, type PaymentMethod } from '../services/orders';
 import { findGiftCard, GIFT_STATUS, payWithGiftCard } from '../services/giftCards';
 import { invoicePdfOf, orderInvoicePdf, orderRecapPdf } from '../services/documents';
 import { activeInvoice, invoicesOfOrder, type InvoiceRow } from '../services/invoices';
@@ -182,6 +182,11 @@ export default function OrderDetail() {
               {payments.map((p) => (
                 <div key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px]">
                   <span className="text-mist-400 tabular">{fmtDate(p.paid_at)}</span><Badge tone={p.gift_card_id ? 'gold' : undefined}>{paymentLabel(p)}</Badge>
+                  {p.cash_on && (p.cashed_at
+                    ? <Badge tone="green" title={`Encaissement prévu le ${fmtDate(p.cash_on)}`}>Encaissé le {fmtDate(p.cashed_at)}</Badge>
+                    : <><Badge tone="amber">À encaisser le {fmtDate(p.cash_on)}</Badge>
+                      <input type="date" title="Changer la date d’encaissement" className="w-[22px] cursor-pointer bg-transparent text-mist-400 [color-scheme:dark]" value={p.cash_on} onChange={(e) => e.target.value && act(() => setChequeCashOn(p.id, e.target.value).then(d.reload), 'Date d’encaissement modifiée')} />
+                      <Button size="sm" variant="subtle" onClick={() => act(() => markChequeCashed(p.id).then(d.reload), 'Chèque marqué encaissé')}>Encaissé</Button></>)}
                   <span className="flex-1 truncate text-mist-400">{p.gift_card_id ? p.note?.replace(/^Bon cadeau /, '') : p.note}</span><span className="font-medium tabular">{eur(p.amount_cents)}</span>
                   <IconButton title="Supprimer ce règlement" onClick={async () => (await confirm({ title: 'Supprimer ce règlement ?', danger: true, confirm: 'Supprimer' })) && act(() => deletePayment(p.id).then(d.reload))}><Trash2 className="size-3.5" /></IconButton>
                 </div>
@@ -241,8 +246,10 @@ export default function OrderDetail() {
   );
 }
 
-function PaymentDialog({ open, balance, suggested, suggestedLabel, onClose, onSave }: { open: boolean; balance: number; suggested?: number; suggestedLabel?: string; onClose: () => void; onSave: (p: { amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null; giftCardId?: string }) => void }) {
+function PaymentDialog({ open, balance, suggested, suggestedLabel, onClose, onSave }: { open: boolean; balance: number; suggested?: number; suggestedLabel?: string; onClose: () => void; onSave: (p: { amount_cents: number; method: PaymentMethod; paid_at: string; note: string | null; giftCardId?: string; cash_on?: string | null }) => void }) {
   const [amount, setAmount] = useState<number | null>(null);
+  const [later, setLater] = useState(false);
+  const [cashOn, setCashOn] = useState('');
   const [method, setMethod] = useState<PaymentMethod | 'bon'>('carte');
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState('');
@@ -254,7 +261,7 @@ function PaymentDialog({ open, balance, suggested, suggestedLabel, onClose, onSa
   const tooMuch = method === 'bon' && gOk && a > g!.balance_cents;
   return (
     <Modal open={open} onClose={onClose} title="Enregistrer un règlement" subtitle={`Solde restant : ${eur(balance)}${suggestedLabel ? ` · ${suggestedLabel}` : ''}`} size="sm"
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!(a > 0) || a > balance || (method === 'bon' && (!gOk || tooMuch))} onClick={() => onSave(method === 'bon' ? { amount_cents: a, method: 'autre', paid_at: date, note: null, giftCardId: g!.id } : { amount_cents: a, method, paid_at: date, note: note || null })}>{a === balance ? 'Marquer comme payé' : 'Enregistrer le paiement partiel'}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!(a > 0) || a > balance || (method === 'bon' && (!gOk || tooMuch)) || (method === 'cheque' && later && !cashOn)} onClick={() => onSave(method === 'bon' ? { amount_cents: a, method: 'autre', paid_at: date, note: null, giftCardId: g!.id } : { amount_cents: a, method, paid_at: date, note: note || null, cash_on: method === 'cheque' && later ? cashOn : null })}>{a === balance ? (method === 'cheque' && later ? 'Payé — chèque à encaisser' : 'Marquer comme payé') : 'Enregistrer le paiement partiel'}</Button></>}>
       <div className="grid grid-cols-2 gap-4">
         <Field label="Montant reçu" hint={a < balance ? `Solde après règlement : ${eur(balance - a)}` : 'Règlement complet'}><MoneyInput autoFocus value={a} onChange={setAmount} /></Field>
         <Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -271,7 +278,12 @@ function PaymentDialog({ open, balance, suggested, suggestedLabel, onClose, onSa
                   {tooMuch && <div>Le montant dépasse le solde du bon.</div>}</div>)}
             <div className="text-[11.5px] text-mist-400">Déjà encaissé à la vente du bon : ce règlement n’est pas une nouvelle recette.</div>
           </div>
-        ) : <Field label="Note (facultatif — ne saisissez jamais de numéro de carte)" className="col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="N° de chèque, banque…" /></Field>}
+        ) : <>{method === 'cheque' && (
+          <div className="col-span-2 space-y-2 rounded-lg bg-ink-800 px-3 py-2.5">
+            <Toggle checked={later} onChange={setLater} label="Chèque à encaisser plus tard" />
+            {later && <Field label="À encaisser le" hint="La commande compte comme payée ; un rappel apparaît au tableau de bord ce jour-là."><Input type="date" value={cashOn} min={date} onChange={(e) => setCashOn(e.target.value)} /></Field>}
+          </div>)}
+          <Field label="Note (facultatif — ne saisissez jamais de numéro de carte)" className="col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="N° de chèque, banque…" /></Field></>}
       </div>
     </Modal>
   );

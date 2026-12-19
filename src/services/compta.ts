@@ -18,9 +18,10 @@ export interface Receipt {
   /** Gift card sale / refund (not linked to an order). */ gift?: boolean;
 }
 
-/** Livre des recettes: every payment received between two dates (inclusive), oldest first. */
+/** Livre des recettes: every payment received between two dates (inclusive), oldest first.
+ *  Chèque à encaisser plus tard : absent tant qu’il n’est pas encaissé, puis à sa date d’encaissement. */
 export async function receipts(from: string, to: string): Promise<Receipt[]> {
-  const live = await liveReceipts('substr(p.paid_at,1,10) BETWEEN ? AND ?', [from, to]);
+  const live = await liveReceipts('substr(COALESCE(p.cashed_at, p.paid_at),1,10) BETWEEN ? AND ?', [from, to]);
   const archived = (await sel<{ id: string; paid_at: string; amount_cents: number; method: PaymentMethod; order_number: string | null; client: string | null; session: string | null; invoice: string | null; sales_cents: number }>(
     'SELECT * FROM archived_receipts WHERE substr(paid_at,1,10) BETWEEN ? AND ?', [from, to]))
     .map((r): Receipt => ({ id: r.id, date: r.paid_at.slice(0, 10), amount_cents: r.amount_cents, method: PAYMENT_METHODS[r.method] ?? r.method, order_id: null,
@@ -38,22 +39,22 @@ export async function archiveReceiptsStmts(orderId: string): Promise<Stmt[]> {
   const raw = await sel<{ id: string; method: string; paid_at: string; note: string | null }>('SELECT id, method, paid_at, note FROM payments WHERE order_id=?', [orderId]);
   return rows.map((r) => {
     const p = raw.find((x) => x.id === r.id)!;
-    return insertStmt('archived_receipts', { id: uid(), paid_at: p.paid_at, amount_cents: r.amount_cents, method: p.method, order_number: r.order_number, client: r.client,
+    return insertStmt('archived_receipts', { id: uid(), paid_at: r.date, amount_cents: r.amount_cents, method: p.method, order_number: r.order_number, client: r.client,
       session: r.session, invoice: r.invoice, sales_cents: r.sales_cents, note: p.note, created_at: nowIso() });
   });
 }
 
 async function liveReceipts(where: string, params: string[]): Promise<Receipt[]> {
-  const rows = await sel<{ id: string; date: string; amount_cents: number; method: PaymentMethod; order_id: string; order_number: string; family: string; first: string | null; session: string; sub: number; goods: number; invoice: string | null }>(
-    `SELECT p.id, p.paid_at date, p.amount_cents, p.method, o.id order_id, o.number order_number, f.name family, f.contact_first_name first, s.name session, o.subtotal_cents sub,
+  const rows = await sel<{ id: string; date: string; amount_cents: number; method: PaymentMethod; cash_on: string | null; cashed_at: string | null; order_id: string; order_number: string; family: string; first: string | null; session: string; sub: number; goods: number; invoice: string | null }>(
+    `SELECT p.id, COALESCE(p.cashed_at, p.paid_at) date, p.amount_cents, p.method, p.cash_on, p.cashed_at, o.id order_id, o.number order_number, f.name family, f.contact_first_name first, s.name session, o.subtotal_cents sub,
        (SELECT COALESCE(sum(i.line_total_cents),0) FROM order_items i WHERE i.order_id=o.id AND i.unit_cost_cents > 0) goods,
        (SELECT number FROM invoices v WHERE v.order_id=o.id AND v.kind='facture' ORDER BY v.issued_at DESC LIMIT 1) invoice
      FROM payments p JOIN orders o ON o.id=p.order_id JOIN families f ON f.id=o.family_id JOIN sessions s ON s.id=o.session_id
-     WHERE (${where}) AND p.gift_card_id IS NULL ORDER BY p.paid_at, p.created_at`, params);
+     WHERE (${where}) AND p.gift_card_id IS NULL AND (p.cash_on IS NULL OR p.cashed_at IS NOT NULL) ORDER BY date, p.created_at`, params);
   const m = microFromSettings(await getSettings());
   return rows.map((r) => {
     const sales = m.mode === 'mixte' && r.sub > 0 ? Math.round((r.amount_cents * Math.min(r.goods, r.sub)) / r.sub) : 0;
-    return { id: r.id, date: r.date.slice(0, 10), amount_cents: r.amount_cents, method: PAYMENT_METHODS[r.method] ?? r.method, order_id: r.order_id, order_number: r.order_number,
+    return { id: r.id, date: r.date.slice(0, 10), amount_cents: r.amount_cents, method: (PAYMENT_METHODS[r.method] ?? r.method) + (r.cash_on ? ' différé' : ''), order_id: r.order_id, order_number: r.order_number,
       client: clientName(r.first, r.family), session: r.session, invoice: r.invoice, sales_cents: sales, services_cents: r.amount_cents - sales };
   });
 }

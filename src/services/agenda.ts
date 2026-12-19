@@ -113,7 +113,9 @@ export interface Reminder { key: string; group: 'seance' | 'tache' | 'livraison'
 /** Money still expected: overdue instalments, those due within 30 / 60 / 90 days, until the end of the year,
  * and the balance of validated orders without payment schedule. */
 export async function cashForecast(today = nowIso().slice(0, 10)) {
-  const items = await dueInstalments();
+  // chèques remis à encaisser plus tard : de l’argent qui arrive à leur date d’encaissement
+  const { deferredCheques } = await import('./orders');
+  const items: { date: string; amount_cents?: number }[] = [...await dueInstalments(), ...(await deferredCheques()).map((c) => ({ date: c.cash_on, amount_cents: c.amount_cents }))];
   const sum = (f: (d: string) => boolean) => items.filter((x) => f(x.date)).reduce((t, x) => t + (x.amount_cents ?? 0), 0);
   const d30 = addDays(today, 30), d60 = addDays(today, 60), d90 = addDays(today, 90), eoy = `${today.slice(0, 4)}-12-31`;
   const noPlan = await one<{ n: number; c: number }>(
