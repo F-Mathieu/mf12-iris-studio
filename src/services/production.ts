@@ -201,9 +201,9 @@ export function receptionGroups(tasks: Task[], contacts = new Map<string, Recept
     const name = (p: string | null, v: string | null) => [p, v].filter(Boolean).join(' ');
     if (t.kind === 'item') {
       if (t.item_category !== 'impression' && t.item_category !== 'option') continue;
-      g.lines.push({ article: name(t.item_product, t.item_variant), qty: t.item_qty ?? 1, detail: [taskPhotos(t), t.notes].filter(Boolean).join(' — ') });
+      g.lines.push({ article: name(t.item_product, t.item_variant), qty: t.item_qty ?? 1, detail: [TASK_STATUS[t.status], taskPhotos(t), t.notes].filter(Boolean).join(' — ') });
     } else {
-      const crea = [t.style_name, t.iris_count ? `${t.iris_count} iris` : null, t.participant_names].filter(Boolean).join(' · ');
+      const crea = [TASK_STATUS[t.status] && `${TASK_STATUS[t.status]} —`, t.style_name, t.iris_count ? `${t.iris_count} iris` : null, t.participant_names].filter(Boolean).join(' · ').replace('— ·', '—');
       for (const i of t.items) if (i.category === 'impression' || i.category === 'option') g.lines.push({ article: name(i.product_name, i.variant_name), qty: i.qty, detail: crea });
     }
     g.orders.add(t.order_number); g.sessions.add(t.session_name);

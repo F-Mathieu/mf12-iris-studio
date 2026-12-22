@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpToLine, CheckSquare, Copy, Mail, MessageSquare, Phone, ExternalLink, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { SupplierOrderBadge, TaskBadge } from '../components/badges';
-import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionList, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
+import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, FULL_FLOW, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionList, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
 import { listSessions } from '../services/sessions';
 import { listSuppliers } from '../services/suppliers';
 import { brand, productionPdf } from '../services/documents';
@@ -48,6 +48,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   const [params] = useSearchParams();
   const [status, setStatus] = useState(() => params.get('status') ?? '');
   const showDeleted = status === 'deleted';
+  const [recOpen, setRecOpen] = useState(false);
   const data = useAsync(() => listTasks({ sessionId, deleted: showDeleted }), [sessionId, showDeleted]);
   const confirm = useConfirm();
   const nav = useNavigate();
@@ -105,14 +106,6 @@ function TasksView({ sessionId }: { sessionId?: string }) {
     return ok ? rows.length : 0;
   }, (n) => (n ? `${n} client(s) à relancer exporté(s)` : 'Export annulé'));
   const pdf = () => act(async () => saveFile(`fiche-production-${todayIso()}.pdf`, await productionPdf({ sessionId, taskIds: sel.length ? sel : tasks.map((t) => t.id) }, sel.length ? `${sel.length} création(s)` : 'Toutes les créations'), PDF_FILTER), 'Fiche de production enregistrée');
-  /** Liste de réception : sélection, sinon le filtre de statut choisi, sinon « Commandé fournisseur ». */
-  const reception = () => act(async () => {
-    const src = sel.length ? tasks.filter((t) => sel.includes(t.id)) : status && !showDeleted && status !== 'open' ? tasks : (data.data ?? []).filter((t) => !t.deleted_at && t.status === 'commande_fournisseur');
-    const g = await receptionList(src);
-    if (!g.length) throw new Error('Aucun tirage ni article à recevoir (statut « Commandé fournisseur » ou sélection).');
-    const sub = sel.length ? `${sel.length} création(s) sélectionnée(s)` : status && status !== 'open' ? TASK_STATUS[status as TaskStatus] ?? '' : TASK_STATUS.commande_fournisseur;
-    return saveFile(`reception-${todayIso()}.pdf`, receptionPdf(await brand(), `${sub} · ${fmtDate(todayIso())}`, g), PDF_FILTER);
-  }, 'Liste de réception enregistrée');
   const groups = (() => {
     const key = (t: Task) => (group === 'session' ? t.session_name : group === 'family' ? t.family_name : group === 'style' ? t.style_name ?? t.item_product ?? '—' : TASK_STATUS[t.status]);
     const m = new Map<string, Task[]>();
@@ -171,7 +164,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
             title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''}</Button>); })()}
         <DeliveriesButton />
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>
-        <Button variant="ghost" icon={<Truck className="size-4" />} onClick={reception} title="Articles commandés au fournisseur, classés par client, avec une case à cocher par article (sélection, sinon statut filtré, sinon « Commandé fournisseur »)">Liste de réception</Button>
+        <Button variant="ghost" icon={<Truck className="size-4" />} onClick={() => setRecOpen(true)} title="Articles à recevoir / reçus, classés par client, avec une case à cocher par article : vous choisissez les étapes prises en compte">Liste de réception</Button>
         <Button icon={<FileDown className="size-4" />} onClick={pdf}>Fiche de production</Button>
       </div>
       {!tasks.length && <Card><Empty icon={<Wand2 className="size-5" />} title={showDeleted ? 'Aucune tâche supprimée' : 'Rien à produire'} text={showDeleted ? 'Les tâches supprimées du suivi apparaissent ici et peuvent être restaurées.' : 'Les tâches apparaissent à la validation des commandes.'} /></Card>}
@@ -209,6 +202,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-2">{ts.map((t) => <Fragment key={t.id}>{TaskCard({ t })}</Fragment>)}</div></div>
         ))}</div>
       )}
+      {recOpen && <ReceptionDialog all={(data.data ?? []).filter((t) => !t.deleted_at)} selected={tasks.filter((t) => sel.includes(t.id))} onClose={() => setRecOpen(false)} />}
       {awaitOpen && <AwaitingDialog sessionId={sessionId} onClose={() => setAwaitOpen(false)} onCsv={exportAwaiting} />}
       <NoteDialog task={noteTask} onClose={() => setNoteTask(null)} onSave={(n) => act(() => setTaskNotes(noteTask!.id, n).then(data.reload)).then(() => setNoteTask(null))} />
     </>
@@ -369,6 +363,43 @@ function AwaitingDialog({ sessionId, onClose, onCsv }: { sessionId?: string; onC
           </div>
         ))}</div>
       )}
+    </Modal>
+  );
+}
+
+const REC_KEY = 'reception_statuses';
+const REC_DEFAULT: TaskStatus[] = ['commande_fournisseur', 'recu'];
+/** Liste de réception : choix des étapes prises en compte (mémorisé), ou seulement les tâches cochées. */
+function ReceptionDialog({ all, selected, onClose }: { all: Task[]; selected: Task[]; onClose: () => void }) {
+  const [steps, setSteps] = useState<TaskStatus[]>(() => { try { const v = JSON.parse(localStorage.getItem(REC_KEY) ?? 'null'); return Array.isArray(v) && v.length ? v : REC_DEFAULT; } catch { return REC_DEFAULT; } });
+  const [onlySel, setOnlySel] = useState(selected.length > 0);
+  const physical = (t: Task) => t.hasPrint || (t.kind === 'item' && t.item_category === 'option');
+  const count = (k: TaskStatus) => new Set(all.filter((t) => t.status === k && physical(t)).map((t) => t.order_id)).size;
+  const toggle = (k: TaskStatus) => setSteps((s) => (s.includes(k) ? s.filter((x) => x !== k) : FULL_FLOW.filter((x) => x === k || s.includes(x))));
+  const go = () => act(async () => {
+    try { localStorage.setItem(REC_KEY, JSON.stringify(steps)); } catch { /* préférence non mémorisée */ }
+    const src = onlySel ? selected : all.filter((t) => steps.includes(t.status));
+    const g = await receptionList(src);
+    if (!g.length) throw new Error('Aucun tirage ni article pour ces étapes.');
+    const sub = onlySel ? `${selected.length} création(s) sélectionnée(s)` : steps.map((k) => TASK_STATUS[k]).join(' + ');
+    const ok = await saveFile(`reception-${todayIso()}.pdf`, receptionPdf(await brand(), `${sub} · ${fmtDate(todayIso())}`, g), PDF_FILTER);
+    if (ok) onClose();
+    return ok;
+  }, 'Liste de réception enregistrée');
+  return (
+    <Modal open onClose={onClose} size="sm" title="Liste de réception" subtitle="Tirages et articles classés par client, avec leurs coordonnées. Choisissez les étapes prises en compte."
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" icon={<FileDown className="size-4" />} disabled={!onlySel && !steps.length} onClick={go}>Créer le PDF</Button></>}>
+      <div className="space-y-3">
+        {selected.length > 0 && <Segmented value={onlySel ? 'sel' : 'steps'} onChange={(v) => setOnlySel(v === 'sel')} options={[{ id: 'steps', label: 'Par étapes' }, { id: 'sel', label: `Tâches cochées (${selected.length})` }]} />}
+        {!onlySel && <div className="divide-y divide-ink-700/60 rounded-lg border border-ink-700">
+          {FULL_FLOW.map((k) => { const n = count(k); return (
+            <button key={k} type="button" onClick={() => toggle(k)} className={cx('flex w-full items-center gap-3 px-3 py-2 text-left text-[13px] hover:bg-ink-800', !n && 'text-mist-500')}>
+              {steps.includes(k) ? <CheckSquare className="size-4 text-gold-400" /> : <Square className="size-4 text-mist-400" />}
+              <span className="flex-1">{TASK_STATUS[k]}</span><span className="text-[12px] text-mist-400 tabular">{n ? `${n} commande${n > 1 ? 's' : ''}` : '—'}</span>
+            </button>); })}
+        </div>}
+        {!onlySel && <button type="button" className="text-[12px] text-mist-400 hover:text-gold-300" onClick={() => setSteps(REC_DEFAULT)}>Revenir à « Commandé fournisseur + Reçu »</button>}
+      </div>
     </Modal>
   );
 }
