@@ -6,7 +6,8 @@
 import { auditStmt, batch, getSettings, sel } from './base';
 import { composeMail, type MailResult } from './mail';
 import { clientName, sellerInfo } from './invoices';
-import { DEFAULT_DELIVERY_MAIL, fillMail } from '../lib/followUpMail';
+import { DEFAULT_DELIVERY_IRIS_MAIL, DEFAULT_DELIVERY_MAIL, fillMail } from '../lib/followUpMail';
+import { IRIS_UNIVERSE } from './universes';
 import { signatureOf } from '../lib/invoiceMail';
 import { addDays } from '../lib/compta';
 import { fmtDate } from '../lib/format';
@@ -90,17 +91,49 @@ export async function deliveryCounts(today = todayIso()) {
 
 export const noteResend = (orderId: string, via: 'mail' | 'sms' | 'tel') => batch([auditStmt('order', orderId, 'renvoi_lien', { via })]);
 
-/** Text of the e-mail with the link (first sending or new link after expiry). */
+/** Commande d’une séance de l’univers Iris : e-mail « Fichiers HD Iris ». */
+export async function isIrisOrder(orderId: string | undefined) {
+  if (!orderId) return false;
+  const r = await sel<{ n: string }>('SELECT u.name n FROM orders o JOIN sessions s ON s.id=o.session_id JOIN universes u ON u.id=s.universe_id WHERE o.id=?', [orderId]);
+  return (r[0]?.n ?? '').trim().toLowerCase() === IRIS_UNIVERSE.toLowerCase();
+}
+export const deliverySubject = async (l: { session: string; order_id?: string }) => ((await isIrisOrder(l.order_id)) ? 'Vos créations Iris en haute définition' : `Vos photos — ${l.session}`);
+
+/** Text of the e-mail with the link (first sending or new link after expiry). Iris session: « Fichiers HD Iris » template. */
 export async function deliveryMailText(l: Pick<SentLink, 'first' | 'family' | 'session' | 'number' | 'link' | 'delivered_at' | 'link_days'> & { order_id?: string }) {
-  const [s, seller] = await Promise.all([getSettings(), sellerInfo()]);
+  const [s, seller, iris] = await Promise.all([getSettings(), sellerInfo(), isIrisOrder(l.order_id)]);
   const exp = linkExpiry(l.delivered_at, l.link_days);
   const expTxt = exp ? fmtDate(exp, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-  const tpl = (await (await import('./mailTemplates')).textFor('delivery_mail', s.delivery_mail || DEFAULT_DELIVERY_MAIL, { orderId: l.order_id })).split('\n').filter((x) => !(x.includes('{expiration}') && !expTxt)).join('\n');
+  const { textFor } = await import('./mailTemplates');
+  const tpl = (await (iris ? textFor('delivery_iris_mail', s.delivery_iris_mail || DEFAULT_DELIVERY_IRIS_MAIL, { orderId: l.order_id }) : textFor('delivery_mail', s.delivery_mail || DEFAULT_DELIVERY_MAIL, { orderId: l.order_id }))).split('\n').filter((x) => !(x.includes('{expiration}') && !expTxt)).join('\n');
   return fillMail(tpl, { bonjour: l.first ? `Bonjour ${l.first},` : 'Bonjour,', client: clientName(l.first, l.family), seance: l.session, numero: l.number, lien: l.link, expiration: expTxt, signature: signatureOf(seller) });
 }
 
 export async function emailDeliveryLink(l: SentLink): Promise<MailResult> {
-  const how = await composeMail({ to: (l.email ?? '').trim(), subject: `Vos photos — ${l.session}`, body: await deliveryMailText(l), files: [], log: { orderId: l.order_id } });
+  const how = await composeMail({ to: (l.email ?? '').trim(), subject: await deliverySubject(l), body: await deliveryMailText(l), files: [], log: { orderId: l.order_id } });
   await noteResend(l.order_id, 'mail');
+  return how;
+}
+
+/* ---------- envoi des fichiers depuis la commande (lien saisi puis « Envoyer au client ») */
+/** Brouillon de l’e-mail du lien pour une commande : destinataire, objet et texte (au « tu » si le client est tutoyé). */
+export async function deliveryDraft(orderId: string, link: string, linkDays: number | null) {
+  const r = (await sel<Omit<SentLink, 'link' | 'delivered_at' | 'link_days' | 'expires_at' | 'days_left' | 'state' | 'resent_at'> & { delivered_at: string | null }>(
+    `SELECT ${BASE}, o.delivered_at FROM orders o JOIN families f ON f.id=o.family_id JOIN sessions s ON s.id=o.session_id WHERE o.id=?`, [orderId]))[0];
+  if (!r) throw new Error('Commande introuvable');
+  const l = { ...r, link: link.trim(), delivered_at: r.delivered_at ?? todayIso(), link_days: linkDays && linkDays > 0 ? linkDays : null };
+  let subject = await deliverySubject(l), body = await deliveryMailText(l);
+  if (await (await import('./families')).tutoieOf({ orderId })) { const { toTu } = await import('../lib/tutoiement'); subject = toTu(subject); body = toTu(body); }
+  return { to: (r.email ?? '').trim(), first: r.first, family: r.family, iris: await isIrisOrder(orderId), subject, body };
+}
+/** Enregistre la livraison (lien, envoyé aujourd’hui si pas de date) puis prépare l’e-mail au client. */
+export async function sendDelivery(orderId: string, d: { link: string; linkDays: number | null; to: string; subject: string; body: string }): Promise<MailResult> {
+  if (!/^https?:\/\/\S+$/i.test(d.link.trim())) throw new Error('Collez le lien de téléchargement (https://…).');
+  if (!d.to.trim()) throw new Error('Pas d’adresse e-mail sur la fiche client.');
+  const { setDelivery } = await import('./orders');
+  const cur = (await sel<{ delivered_at: string | null }>('SELECT delivered_at FROM orders WHERE id=?', [orderId]))[0];
+  await setDelivery(orderId, d.link, cur?.delivered_at ?? todayIso(), d.linkDays);
+  const how = await composeMail({ to: d.to.trim(), subject: d.subject, body: d.body.split('{lien}').join(d.link.trim()), files: [], log: { orderId } });
+  await noteResend(orderId, 'mail');
   return how;
 }

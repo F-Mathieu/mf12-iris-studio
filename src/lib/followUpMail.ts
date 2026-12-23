@@ -64,6 +64,27 @@ export const DEFAULT_REMINDER_SMS = `Bonjour {prenom}, petit rappel : séance «
 
 /** Envoi / renvoi du lien de téléchargement. Variables : {bonjour} {client} {seance} {numero} {lien} {expiration} {signature} (ligne {expiration} retirée si la durée n’est pas saisie). */
 export const DELIVERY_VARS = '{bonjour} {client} {seance} {numero} {lien} {expiration} {signature}';
+/** Livraison des fichiers HD d’une séance de l’univers Iris (texte de l’utilisateur). */
+export const DEFAULT_DELIVERY_IRIS_MAIL = `{bonjour}
+
+Comme convenu, voici le lien pour télécharger vos créations Iris en haute définition, sans filigrane :
+
+{lien}
+
+Je vous remercie encore pour votre confiance.
+
+Si vous souhaitez découvrir mes autres prestations ou suivre mon actualité, vous pouvez me retrouver sur Facebook et Instagram (MF/1.2), ainsi que sur mon site internet : https://mf1-2.fr
+
+Si vous avez apprécié votre séance, n’hésitez pas à partager votre expérience en laissant un avis sur Google. Cela me fait toujours plaisir et contribue à faire connaître mon travail. 😊
+
+⭐ https://g.page/r/CTnLU0faNma0EAE/review
+
+Je vous souhaite de très belles fêtes de fin d’année ! 😊
+
+Mathieu
+MF/1.2 – Photographe & Vidéaste
+06 25 22 20 43`;
+
 export const DEFAULT_DELIVERY_MAIL = `{bonjour}
 
 Vos photos de la séance « {seance} » (commande {numero}) sont prêtes ! Vous pouvez les télécharger ici :

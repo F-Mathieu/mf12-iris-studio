@@ -5,7 +5,7 @@
  */
 import { getSettings, one, setSetting } from './base';
 import { DEFAULT_INVOICE_MAIL, DEFAULT_NOSHOW_MAIL, DEFAULT_OFFERS_MAIL, DEFAULT_QUOTE_MAIL, DEFAULT_RECAP_MAIL, signatureOf } from '../lib/invoiceMail';
-import { DEFAULT_BAT_FOLLOWUP, DEFAULT_DELIVERY_MAIL, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, DEFAULT_REVIEW_MAIL, fillMail } from '../lib/followUpMail';
+import { DEFAULT_BAT_FOLLOWUP, DEFAULT_DELIVERY_IRIS_MAIL, DEFAULT_DELIVERY_MAIL, DEFAULT_PAYMENT_FOLLOWUP, DEFAULT_QUOTE_FOLLOWUP, DEFAULT_REMINDER_MAIL, DEFAULT_REMINDER_SMS, DEFAULT_REVIEW_MAIL, fillMail } from '../lib/followUpMail';
 import { DEFAULT_WEDDING_INFO_MAIL, DEFAULT_WEDDING_QUOTE_MAIL } from '../lib/weddingTexts';
 import { eur } from '../lib/money';
 import { fmtDate } from '../lib/format';
@@ -97,6 +97,7 @@ export const MAIL_TEMPLATES: MailTemplate[] = [
   { key: 'proof_mail', label: 'Envoi d’un BAT', group: LIVR, where: 'Commande → BAT → envoyer', subject: 'BAT à valider — commande {numero} — {seance}', def: '', vars: ['bonjour', 'client', 'numero', 'seance', 'liste', 'rib', 'signature'] },
   { key: 'proof_quote_mail', label: 'Devis + BAT + RIB', group: LIVR, where: 'Commande → « Devis + BAT + RIB »', subject: 'Devis {devis} et BAT à valider — commande {numero}', def: '', vars: ['bonjour', 'client', 'numero', 'devis', 'seance', 'liste', 'rib', 'signature'] },
   { key: 'delivery_mail', label: 'Lien de téléchargement des photos', group: LIVR, where: 'Commande → Livraison / Postproduction → Livraisons', subject: 'Vos photos — {seance}', def: DEFAULT_DELIVERY_MAIL, vars: ['bonjour', 'client', 'seance', 'numero', 'lien', 'expiration', 'signature'] },
+  { key: 'delivery_iris_mail', label: 'Fichiers HD Iris (lien de téléchargement)', group: LIVR, where: 'Commande d’une séance Iris → Livraison des fichiers → Envoyer au client', subject: 'Vos créations Iris en haute définition', def: DEFAULT_DELIVERY_IRIS_MAIL, vars: ['bonjour', 'client', 'seance', 'numero', 'lien', 'expiration', 'signature'] },
   { key: 'wedding_quote_mail', label: 'Mariage : devis + contrat', group: MARIAGE, where: 'Mariage → Envoyer devis + contrat + CGV', subject: 'Devis et contrat — mariage {maries}', def: DEFAULT_WEDDING_QUOTE_MAIL, vars: ['bonjour', 'maries', 'date', 'total', 'acompte', 'brochure', 'signature'] },
   { key: 'wedding_info_mail', label: 'Mariage : fiche de renseignements', group: MARIAGE, where: 'Mariage → Envoyer la fiche', subject: 'Fiche de renseignements — mariage {maries}', def: DEFAULT_WEDDING_INFO_MAIL, vars: ['bonjour', 'signature'] },
   { key: 'loyalty_card_mail', label: 'Carte de fidélité', group: FID, where: 'Fidélité / fiche client → Envoyer la carte', subject: 'Votre carte de fidélité {palier}', def: DEFAULT_LOYALTY_CARD_MAIL, vars: ['bonjour', 'prenom', 'client', 'palier', 'signature'] },

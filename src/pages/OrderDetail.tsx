@@ -8,7 +8,7 @@ import { Badge, Button, Card, CardHeader, ErrorBox, Field, IconButton, Input, Lo
 import { OrderBadge, PayBadge } from '../components/badges';
 import { OrderStepSelect } from '../components/OrderStepSelect';
 import { confirmAndDeleteOrder } from '../components/deleteOrder';
-import { defaultLinkDays, linkExpiry } from '../services/deliveries';
+import { defaultLinkDays, deliveryDraft, linkExpiry, sendDelivery } from '../services/deliveries';
 import { addPayment, cancelOrder, deletePayment, markChequeCashed, setChequeCashOn, duplicateOrder, getOrderDetail, PAYMENT_METHODS, paymentLabel, setPaymentPlan, type PaymentMethod } from '../services/orders';
 import { findGiftCard, GIFT_STATUS, payWithGiftCard } from '../services/giftCards';
 import { invoicePdfOf, orderInvoicePdf, orderRecapPdf } from '../services/documents';
@@ -316,6 +316,7 @@ function DeliveryCard({ orderId, link, date, days, onSaved }: { orderId: string;
   const def = useAsync(() => defaultLinkDays(), []);
   const [l, setL] = useState(link ?? '');
   const [dt, setDt] = useState(date ?? '');
+  const [sendOpen, setSendOpen] = useState(false);
   const [n, setN] = useState<string | null>(days != null ? String(days) : null);
   const nv = n ?? (link || !def.data ? (days != null ? String(days) : '') : String(def.data));
   const dirty = l !== (link ?? '') || dt !== (date ?? '') || nv !== (days != null ? String(days) : '');
@@ -332,9 +333,37 @@ function DeliveryCard({ orderId, link, date, days, onSaved }: { orderId: string;
         {!dt && <Button variant="ghost" onClick={() => setDt(todayIso())}>Aujourd’hui</Button>}
         <Field label="Lien valable (jours)" hint="Vide = pas d’alerte"><Input type="number" min={0} className="w-28" value={nv} onChange={(e) => setN(e.target.value)} /></Field>
         {link && <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success('Lien copié'))}>Copier le lien</Button>}
-        <Button variant="gold" disabled={!dirty} onClick={() => act(() => setDelivery(orderId, l, dt || null, nv ? Number(nv) : null).then(onSaved), 'Livraison enregistrée')}>Enregistrer</Button>
+        <Button variant={dirty ? 'gold' : 'ghost'} disabled={!dirty} onClick={() => act(() => setDelivery(orderId, l, dt || null, nv ? Number(nv) : null).then(onSaved), 'Livraison enregistrée')}>Enregistrer</Button>
+        <Button variant={dirty ? 'ghost' : 'gold'} icon={<Mail className="size-4" />} onClick={() => setSendOpen(true)}>Envoyer au client</Button>
       </div>
+      {sendOpen && <SendDeliveryDialog orderId={orderId} initialLink={l} initialDays={nv ? Number(nv) : null} onClose={() => setSendOpen(false)} onSent={() => { setSendOpen(false); onSaved(); }} />}
     </Card>
+  );
+}
+
+/** « Envoyer au client » : lien collé, e-mail prêt (modèle « Fichiers HD Iris » pour une séance Iris), modifiable avant l’envoi. */
+function SendDeliveryDialog({ orderId, initialLink, initialDays, onClose, onSent }: { orderId: string; initialLink: string; initialDays: number | null; onClose: () => void; onSent: () => void }) {
+  const [link, setLink] = useState(initialLink);
+  const [days, setDays] = useState(initialDays != null ? String(initialDays) : '');
+  const [edited, setEdited] = useState<{ subject?: string; body?: string }>({});
+  const draft = useAsync(() => deliveryDraft(orderId, link || '{lien}', days ? Number(days) : null), [orderId, link, days]);
+  const dr = draft.data;
+  const subject = edited.subject ?? dr?.subject ?? '', body = edited.body ?? dr?.body ?? '';
+  const send = () => act(async () => { await sendDelivery(orderId, { link, linkDays: days ? Number(days) : null, to: dr?.to ?? '', subject, body }); onSent(); }, 'E-mail préparé dans Mail');
+  return (
+    <Modal open onClose={onClose} size="lg" title={dr?.iris ? 'Envoyer les fichiers HD Iris' : 'Envoyer les fichiers au client'}
+      subtitle={dr ? `À : ${dr.to || 'pas d’adresse e-mail sur la fiche client'}${dr.iris ? ' · modèle « Fichiers HD Iris »' : ''}` : undefined}
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button>{(edited.subject != null || edited.body != null) && <Button variant="ghost" onClick={() => setEdited({})}>Texte d’origine</Button>}<div className="flex-1" />
+        <Button variant="gold" icon={<Mail className="size-4" />} disabled={!/^https?:\/\/\S+$/i.test(link.trim()) || !dr?.to} onClick={send}>Envoyer</Button></>}>
+      <div className="space-y-4">
+        <div className="flex items-end gap-3">
+          <Field label="Lien de téléchargement du client" className="flex-1"><Input autoFocus value={link} placeholder="https://www.transfernow.net/dl/…" onChange={(e) => { const v = e.target.value; if (edited.body != null && link.trim()) setEdited({ ...edited, body: edited.body.split(link.trim()).join(v.trim()) }); setLink(v); }} /></Field>
+          <Field label="Valable (jours)" hint="Vide = pas d’alerte"><Input type="number" min={0} className="w-28" value={days} onChange={(e) => setDays(e.target.value)} /></Field>
+        </div>
+        <Field label="Objet"><Input value={subject} onChange={(e) => setEdited({ ...edited, subject: e.target.value })} /></Field>
+        <Field label="Message" hint="Le lien est inséré automatiquement. Modifiable ici pour ce client ; le modèle se change dans Paramètres → Modèles d’e-mails."><Textarea rows={16} value={body} onChange={(e) => setEdited({ ...edited, body: e.target.value })} /></Field>
+      </div>
+    </Modal>
   );
 }
 

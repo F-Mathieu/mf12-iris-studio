@@ -2027,6 +2027,35 @@ describe('suivi des livraisons', () => {
   });
 });
 
+describe('fichiers HD Iris', () => {
+  it('séance Iris : modèle « Fichiers HD Iris » avec le lien du client, envoi depuis la commande', async () => {
+    const DL = await import('../services/deliveries');
+    const { saveUniverse, IRIS_UNIVERSE } = await import('../services/universes');
+    const x = await setupSale();
+    await run("UPDATE families SET contact_first_name='Léa', email='lea@example.test' WHERE id=?", [x.reg.family_id]);
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 }] }, 'validee');
+    const other = await saveUniverse({ name: 'Noël' });
+    await run('UPDATE sessions SET universe_id=? WHERE id=?', [other, x.sid]);
+    expect((await DL.deliveryDraft(o.id, 'https://we.tl/t-1', null)).iris).toBe(false);
+    const iris = (await sel<{ id: string }>('SELECT id FROM universes WHERE name=?', [IRIS_UNIVERSE]))[0]?.id ?? await saveUniverse({ name: IRIS_UNIVERSE });
+    await run('UPDATE sessions SET universe_id=? WHERE id=?', [iris, x.sid]);
+    const d = await DL.deliveryDraft(o.id, 'https://www.transfernow.net/dl/ABC', null);
+    expect(d).toMatchObject({ iris: true, to: 'lea@example.test', subject: 'Vos créations Iris en haute définition' });
+    expect(d.body).toContain('Bonjour Léa,');
+    expect(d.body).toContain('vos créations Iris en haute définition, sans filigrane :\n\nhttps://www.transfernow.net/dl/ABC\n');
+    expect(d.body).toContain('https://g.page/r/CTnLU0faNma0EAE/review');
+    await expect(DL.sendDelivery(o.id, { ...d, link: 'pas un lien', linkDays: null })).rejects.toThrow('https');
+    const g = globalThis as unknown as { window?: { location: { href: string } } };
+    g.window = { location: { href: '' } };
+    await DL.sendDelivery(o.id, { ...d, link: 'https://www.transfernow.net/dl/ABC', linkDays: 14 });
+    expect(decodeURIComponent(g.window.location.href)).toContain('mailto:lea@example.test');
+    delete g.window;
+    const row = (await sel<{ delivery_link: string; delivered_at: string; delivery_link_days: number }>('SELECT delivery_link, delivered_at, delivery_link_days FROM orders WHERE id=?', [o.id]))[0];
+    expect(row).toMatchObject({ delivery_link: 'https://www.transfernow.net/dl/ABC', delivery_link_days: 14 });
+    expect(row.delivered_at).toBeTruthy();
+  });
+});
+
 describe('bilan de séance', () => {
   it('fréquentation, taux de commande, panier moyen, meilleures ventes, coûts et marge ; PDF', async () => {
     const BR = await import('../services/sessionReport');
