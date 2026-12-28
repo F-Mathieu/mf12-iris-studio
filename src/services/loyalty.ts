@@ -67,7 +67,7 @@ export async function loyaltyOf(familyId: string): Promise<Loyalty> {
   const score = r?.score ?? 0;
   const tier = tierOf(score, s.tiers);
   const next = s.tiers[rankOf(tier?.key ?? null) + 1] ?? null;
-  const rows = await sel<TierRow>("SELECT * FROM loyalty_tiers WHERE family_id=? AND gift_state IN ('a_valider','a_offrir') ORDER BY reached_at", [familyId]);
+  const rows = await sel<TierRow>("SELECT * FROM loyalty_tiers WHERE family_id=? AND gift_state IN ('a_valider','a_offrir') ORDER BY reached_at, CASE tier WHEN 'bronze' THEN 0 WHEN 'argent' THEN 1 ELSE 2 END", [familyId]);
   return {
     enabled: s.enabled, score, sessions: r?.sessions ?? 0, tier: s.enabled ? tier : null, next: s.enabled ? next : null, toNext: next ? next.min - score : 0,
     gifts: s.enabled ? rows.map((x) => ({ tier: s.tiers.find((t) => t.key === x.tier)!, state: x.gift_state, reached_at: x.reached_at })) : [],
@@ -220,4 +220,4 @@ export const LOYALTY_HD_REASON = 'fidelite_hd';
 
 /** Gifts still to give or to decide (Fidélité page). */
 export const giftRows = () => sel<TierRow & { family: string; first: string | null }>(
-  `SELECT t.*, f.name family, f.contact_first_name first FROM loyalty_tiers t JOIN families f ON f.id=t.family_id WHERE t.gift_state IN ('a_valider','a_offrir') ORDER BY t.reached_at`);
+  `SELECT t.*, f.name family, f.contact_first_name first FROM loyalty_tiers t JOIN families f ON f.id=t.family_id WHERE t.gift_state IN ('a_valider','a_offrir') ORDER BY t.reached_at, CASE t.tier WHEN 'bronze' THEN 0 WHEN 'argent' THEN 1 ELSE 2 END`);
