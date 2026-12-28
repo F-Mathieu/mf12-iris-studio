@@ -14,7 +14,7 @@ export const flowFor = (hasPrint: boolean) => (hasPrint ? FULL_FLOW : DIGITAL_FL
 
 export interface TaskItem { id: string; product_name: string; variant_name: string | null; category: string; qty: number; variant_id: string | null; supplier_name?: string }
 export interface Task {
-  id: string; kind: 'composition' | 'item'; status: TaskStatus; notes: string | null; updated_at: string; priority: number; rank: number | null; deleted_at: string | null;
+  id: string; kind: 'composition' | 'item' | 'manuel'; title?: string | null; status: TaskStatus; notes: string | null; updated_at: string; priority: number; rank: number | null; deleted_at: string | null;
   order_id: string; order_number: string; internal_notes: string | null; session_id: string; session_name: string; family_id: string; family_name: string; desired_delivery: string | null;
   composition_id: string | null; style_id: string | null; style_name: string | null; iris_count: number | null; participant_ids: string | null; participant_names: string | null; instructions: string | null; orientation: import('../lib/formatsGuide').Orientation | null;
   order_item_id: string | null; item_product: string | null; item_variant: string | null; item_qty: number | null; item_category: string | null; item_photos: string | null; item_ppu: number | null; item_slots: string | null; item_orientation: string | null;
@@ -55,7 +55,7 @@ export async function listTasks(f: { sessionId?: string; status?: string; delete
     t.items = t.composition_id ? items.filter((i) => i.composition_id === t.composition_id) : [];
     const pids: string[] = t.participant_ids ? JSON.parse(t.participant_ids) : [];
     t.refs = refs.filter((r) => pids.includes(r.participant_id)).map((r) => ({ participant: r.first_name, reference: r.reference, file_path: r.file_path }));
-    t.hasPrint = t.kind === 'item' ? t.item_category === 'impression' : t.items.some((i) => i.category === 'impression');
+    t.hasPrint = t.kind === 'manuel' ? true : t.kind === 'item' ? t.item_category === 'impression' : t.items.some((i) => i.category === 'impression');
   }
   return tasks;
 }
@@ -199,6 +199,7 @@ export function receptionGroups(tasks: Task[], contacts = new Map<string, Recept
     const g = m.get(t.family_id) ?? { id: t.family_id, family: t.family_name, orders: new Set<string>(), sessions: new Set<string>(), lines: [] };
     m.set(t.family_id, g);
     const name = (p: string | null, v: string | null) => [p, v].filter(Boolean).join(' ');
+    if (t.kind === 'manuel') continue;
     if (t.kind === 'item') {
       if (t.item_category !== 'impression' && t.item_category !== 'option') continue;
       g.lines.push({ article: name(t.item_product, t.item_variant), qty: t.item_qty ?? 1, detail: [TASK_STATUS[t.status], taskPhotos(t), t.notes].filter(Boolean).join(' — ') });
@@ -231,11 +232,32 @@ export function orderStep(statuses: string | null | undefined): TaskStatus | nul
  *  propres aux tirages (impression à commander, commandé fournisseur, reçu) : elles restent où elles sont. */
 export async function setOrderStep(orderId: string, status: TaskStatus) {
   const rows = await sel<{ id: string; print: number }>(
-    `SELECT t.id, CASE WHEN t.kind='item' THEN (SELECT i.category='impression' FROM order_items i WHERE i.id=t.order_item_id)
+    `SELECT t.id, CASE WHEN t.kind='manuel' THEN 1 WHEN t.kind='item' THEN (SELECT i.category='impression' FROM order_items i WHERE i.id=t.order_item_id)
        ELSE EXISTS (SELECT 1 FROM order_items i WHERE i.composition_id=t.composition_id AND i.category='impression') END print
      FROM production_tasks t WHERE t.order_id=? AND t.deleted_at IS NULL`, [orderId]);
   const ids = rows.filter((r) => r.print || DIGITAL_FLOW.includes(status)).map((r) => r.id);
   if (!ids.length) throw new Error('Aucune tâche concernée par cette étape (commande sans tirage).');
   await setTaskStatus(ids, status);
   return ids.length;
+}
+
+/* ---------- tâche ajoutée à la main (refaire un montage, retoucher une photo…) */
+/** Libellé court d’une tâche : création, article ou titre de la tâche manuelle. */
+export const taskLabel = (t: Pick<Task, 'kind' | 'title' | 'style_name' | 'item_product'>) => (t.kind === 'manuel' ? t.title ?? 'Tâche' : t.kind === 'composition' ? t.style_name ?? '' : t.item_product ?? '');
+/** Commandes validées proposées pour une tâche manuelle (les plus récentes d’abord). */
+export const ordersForTask = (sessionId?: string) => sel<{ id: string; number: string; family: string; first: string | null; session: string }>(
+  `SELECT o.id, o.number, f.name family, f.contact_first_name first, s.name session FROM orders o JOIN families f ON f.id=o.family_id JOIN sessions s ON s.id=o.session_id
+   WHERE o.status='validee' ${sessionId ? 'AND o.session_id=?' : ''} ORDER BY COALESCE(o.validated_at, o.created_at) DESC`, sessionId ? [sessionId] : []);
+export async function createManualTask(t: { orderId: string; title: string; status?: TaskStatus; priority?: number; notes?: string | null }) {
+  const title = t.title.trim();
+  if (!t.orderId) throw new Error('Choisissez la commande concernée.');
+  if (!title) throw new Error('Indiquez ce qu’il faut faire.');
+  const id = uid();
+  await batch([insertStmt('production_tasks', { id, order_id: t.orderId, kind: 'manuel', title, status: t.status ?? 'a_realiser', priority: Math.max(0, Math.min(2, t.priority ?? 0)), notes: t.notes?.trim() || null, updated_at: nowIso() }),
+    auditStmt('task', id, 'creation_manuelle', { orderId: t.orderId, title })]);
+  return id;
+}
+export async function renameTask(id: string, title: string) {
+  if (!title.trim()) throw new Error('Titre vide.');
+  await batch([updateStmt('production_tasks', id, { title: title.trim(), updated_at: nowIso() })]);
 }

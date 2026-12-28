@@ -610,6 +610,22 @@ ALTER TABLE families ADD COLUMN tutoie INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE payments ADD COLUMN cash_on TEXT;
 ALTER TABLE payments ADD COLUMN cashed_at TEXT;
 `,
+  /* 51 — postproduction : tâche ajoutée à la main sur une commande (« Refaire le montage… ») : kind 'manuel' + titre ; la contrainte CHECK impose de reconstruire la table. */ `
+CREATE TABLE production_tasks_v51 (
+  id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  composition_id TEXT REFERENCES order_compositions(id) ON DELETE CASCADE,
+  order_item_id TEXT REFERENCES order_items(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('composition','item','manuel')),
+  status TEXT NOT NULL DEFAULT 'a_realiser' CHECK (status IN ('a_realiser','en_cours','montage_termine','attente_validation','fichier_pret','impression_a_commander','commande_fournisseur','recu','livre')),
+  notes TEXT, updated_at TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0, rank REAL, deleted_at TEXT, title TEXT
+);
+INSERT INTO production_tasks_v51 (id, order_id, composition_id, order_item_id, kind, status, notes, updated_at, priority, rank, deleted_at)
+  SELECT id, order_id, composition_id, order_item_id, kind, status, notes, updated_at, priority, rank, deleted_at FROM production_tasks;
+DROP TABLE production_tasks;
+ALTER TABLE production_tasks_v51 RENAME TO production_tasks;
+CREATE INDEX idx_pt_order ON production_tasks(order_id);
+CREATE INDEX idx_pt_status ON production_tasks(status);
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

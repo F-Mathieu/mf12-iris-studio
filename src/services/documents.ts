@@ -218,10 +218,10 @@ export async function productionPdf(f: { sessionId?: string; taskIds?: string[] 
   return productionSheetPdf({
     brand: await brand(), title,
     entries: tasks.map((t) => ({
-      family: t.family_name, order: t.order_number, session: t.session_name, style: t.style_name ?? t.item_product ?? '', iris: t.iris_count ?? 0,
+      family: t.family_name, order: t.order_number, session: t.session_name, style: t.kind === 'manuel' ? `Tâche : ${t.title ?? ''}` : t.style_name ?? t.item_product ?? '', iris: t.iris_count ?? 0,
       orientation: t.orientation ? ORIENTATION_LABEL[t.orientation].toLowerCase() : null,
       participants: t.participant_names ?? '', refs: t.refs.map((r) => `${r.participant} : ${r.reference}`).join(', '), instructions: t.instructions ?? t.notes ?? '',
-      products: t.kind === 'item' ? `${t.item_product} ${t.item_variant ?? ''} × ${t.item_qty}${taskPhotos(t) ? ` — ${taskPhotos(t)}` : ''}` : t.items.map((i) => `${i.product_name}${i.variant_name ? ' ' + i.variant_name : ''} × ${i.qty}`).join(' ; '),
+      products: t.kind === 'manuel' ? '' : t.kind === 'item' ? `${t.item_product} ${t.item_variant ?? ''} × ${t.item_qty}${taskPhotos(t) ? ` — ${taskPhotos(t)}` : ''}` : t.items.map((i) => `${i.product_name}${i.variant_name ? ' ' + i.variant_name : ''} × ${i.qty}`).join(' ; '),
       delivery: t.desired_delivery, status: TASK_STATUS[t.status], thumb: t.example_thumb,
     })),
   });

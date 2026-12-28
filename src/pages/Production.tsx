@@ -1,9 +1,9 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowUpToLine, CheckSquare, Copy, Mail, MessageSquare, Phone, ExternalLink, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
+import { Plus, ArrowUpToLine, CheckSquare, Copy, Mail, MessageSquare, Phone, ExternalLink, Download, PhoneCall, FileDown, Flag, ImageOff, PackagePlus, RotateCcw, Square, Trash2, Truck, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Field, Input, Loading, Modal, MoneyInput, PageHeader, SearchInput, Segmented, Select, Tabs, Textarea, useAsync, useConfirm, cx } from '../components/ui';
 import { SupplierOrderBadge, TaskBadge } from '../components/badges';
-import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, FULL_FLOW, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionList, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
+import { AWAITING_CSV_HEADERS, awaitingCsvRow, awaitingValidationRows, taskPhotos, createSupplierOrder, flowFor, FULL_FLOW, listPrintLines, listSupplierOrders, deleteTasks, listTasks, restoreTasks, setTaskNotes, setTaskOrder, setTaskPriority, setTaskStatus, sortTasks, receptionList, taskLabel, ordersForTask, createManualTask, renameTask, PRIORITY_LABEL, TASK_SORT_LABEL, type TaskSort, supplierOrderLines, SUPPLIER_ORDER_STATUS, TASK_STATUS, updateSupplierOrder, type PrintLine, type SupplierOrder, type Task, type TaskStatus } from '../services/production';
 import { listSessions } from '../services/sessions';
 import { listSuppliers } from '../services/suppliers';
 import { brand, productionPdf } from '../services/documents';
@@ -49,6 +49,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   const [status, setStatus] = useState(() => params.get('status') ?? '');
   const showDeleted = status === 'deleted';
   const [recOpen, setRecOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
   const data = useAsync(() => listTasks({ sessionId, deleted: showDeleted }), [sessionId, showDeleted]);
   const confirm = useConfirm();
   const nav = useNavigate();
@@ -66,7 +67,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   const tasks = useMemo(() => {
     const s = q.trim().toLowerCase();
     return sortTasks((data.data ?? []).filter((t) => (!status || showDeleted || (status === 'open' ? t.status !== 'livre' : t.status === status)) &&
-      (!s || [t.family_name, t.order_number, t.style_name, t.item_product, t.participant_names, ...t.refs.map((r) => r.reference)].some((x) => x?.toLowerCase().includes(s)))), sortMode);
+      (!s || [t.family_name, t.order_number, t.style_name, t.item_product, t.title, t.participant_names, ...t.refs.map((r) => r.reference)].some((x) => x?.toLowerCase().includes(s)))), sortMode);
   }, [data.data, q, status, sortMode]);
   if (!data.data) return <Loading />;
   const change = (ids: string[], s: TaskStatus) => act(() => setTaskStatus(ids, s).then(data.reload), `${ids.length} tâche(s) : ${TASK_STATUS[s]}`);
@@ -81,7 +82,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
     if (sortMode !== 'manuel') setSortMode('manuel');
     await data.reload();
   });
-  const label = (t: Task) => `${t.family_name} — ${t.kind === 'composition' ? t.style_name : t.item_product}`;
+  const label = (t: Task) => `${t.family_name} — ${taskLabel(t)}`;
   const removeTasks = async (ids: string[]) => {
     const one = ids.length === 1 ? tasks.find((t) => t.id === ids[0]) : null;
     if (!(await confirm({ title: one ? `Supprimer la tâche « ${label(one)} » ?` : `Supprimer ${ids.length} tâches ?`, danger: true, confirm: 'Supprimer',
@@ -98,7 +99,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
     </button>
   );
   const exportCsv = () => act(() => saveFile(`postproduction-${todayIso()}.csv`, toCsv(['Commande', 'Séance', 'Famille', 'Création', 'Iris', 'Participants', 'Références', 'Produits', 'Instructions', 'Statut', 'Notes'],
-    tasks.map((t) => [t.order_number, t.session_name, t.family_name, t.style_name ?? t.item_product, t.iris_count ?? '', t.participant_names ?? '', t.refs.map((r) => r.reference).join(' '), t.items.map((i) => `${i.product_name} ${i.variant_name ?? ''} x${i.qty}`).join(' ; '), t.instructions ?? '', TASK_STATUS[t.status], t.notes ?? ''])), [{ name: 'CSV', extensions: ['csv'] }]), 'Export CSV enregistré');
+    tasks.map((t) => [t.order_number, t.session_name, t.family_name, taskLabel(t), t.iris_count ?? '', t.participant_names ?? '', t.refs.map((r) => r.reference).join(' '), t.items.map((i) => `${i.product_name} ${i.variant_name ?? ''} x${i.qty}`).join(' ; '), t.instructions ?? '', TASK_STATUS[t.status], t.notes ?? ''])), [{ name: 'CSV', extensions: ['csv'] }]), 'Export CSV enregistré');
   const exportAwaiting = () => act(async () => {
     const rows = await awaitingValidationRows(sessionId);
     if (!rows.length) throw new Error('Aucun client en attente de validation.');
@@ -107,7 +108,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
   }, (n) => (n ? `${n} client(s) à relancer exporté(s)` : 'Export annulé'));
   const pdf = () => act(async () => saveFile(`fiche-production-${todayIso()}.pdf`, await productionPdf({ sessionId, taskIds: sel.length ? sel : tasks.map((t) => t.id) }, sel.length ? `${sel.length} création(s)` : 'Toutes les créations'), PDF_FILTER), 'Fiche de production enregistrée');
   const groups = (() => {
-    const key = (t: Task) => (group === 'session' ? t.session_name : group === 'family' ? t.family_name : group === 'style' ? t.style_name ?? t.item_product ?? '—' : TASK_STATUS[t.status]);
+    const key = (t: Task) => (group === 'session' ? t.session_name : group === 'family' ? t.family_name : group === 'style' ? taskLabel(t) || '—' : TASK_STATUS[t.status]);
     const m = new Map<string, Task[]>();
     tasks.forEach((t) => m.set(key(t), [...(m.get(key(t)) ?? []), t]));
     return [...m.entries()];
@@ -130,7 +131,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
         {t.example_thumb ? <img src={t.example_thumb} className="size-14 shrink-0 rounded-lg object-cover" alt="" /> : t.kind === 'composition' && <div className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-ink-800"><ImageOff className="size-4 text-mist-400/50" /></div>}
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{t.family_name} <span className="font-normal text-mist-400">· {t.order_number}</span></div>
-          <div className="text-[13px] text-gold-300">{t.kind === 'composition' ? `${t.style_name} · ${t.iris_count} iris${t.orientation ? ` · ${ORIENTATION_LABEL[t.orientation].toLowerCase()}` : ''}` : `${t.item_product} ${t.item_variant ?? ''} × ${t.item_qty}${taskPhotos(t) ? ` — ${taskPhotos(t)}` : ''}`}</div>
+          <div className="text-[13px] text-gold-300">{t.kind === 'manuel' ? <span className="inline-flex items-center gap-1.5"><Badge tone="violet">Manuelle</Badge>{t.title}</span> : t.kind === 'composition' ? `${t.style_name} · ${t.iris_count} iris${t.orientation ? ` · ${ORIENTATION_LABEL[t.orientation].toLowerCase()}` : ''}` : `${t.item_product} ${t.item_variant ?? ''} × ${t.item_qty}${taskPhotos(t) ? ` — ${taskPhotos(t)}` : ''}`}</div>
           {t.participant_names && <div className="text-[12px] text-mist-300">{t.participant_names}</div>}
           {t.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{t.refs.map((r) => <Badge key={r.reference} className="font-mono">{r.reference}</Badge>)}</div>}
           {t.items.length > 0 && <div className="mt-1 text-[12px] text-mist-400">{t.items.map((i) => `${i.product_name}${i.variant_name ? ' ' + i.variant_name : ''} ×${i.qty}`).join(' · ')}</div>}
@@ -163,6 +164,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
           <Button variant="ghost" icon={<PhoneCall className="size-4" />} disabled={!n} onClick={() => setAwaitOpen(true)}
             title="Clients en attente de validation (BAT / montage envoyé) avec toutes leurs coordonnées, pour les relancer par e-mail, SMS ou téléphone">À relancer{n ? ` (${n})` : ''}</Button>); })()}
         <DeliveriesButton />
+        <Button variant="ghost" icon={<Plus className="size-4" />} onClick={() => setNewOpen(true)} title="Ajouter une tâche à la main sur une commande (refaire un montage, retoucher une photo…)">Nouvelle tâche</Button>
         <Button variant="ghost" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>
         <Button variant="ghost" icon={<Truck className="size-4" />} onClick={() => setRecOpen(true)} title="Articles à recevoir / reçus, classés par client, avec une case à cocher par article : vous choisissez les étapes prises en compte">Liste de réception</Button>
         <Button icon={<FileDown className="size-4" />} onClick={pdf}>Fiche de production</Button>
@@ -174,7 +176,7 @@ function TasksView({ sessionId }: { sessionId?: string }) {
             { key: 'u', header: 'Urgence', sort: (t) => -(t.priority ?? 0), cell: (t) => <PriorityButton t={t} /> },
             { key: 'img', header: '', cell: (t) => (t.example_thumb ? <img src={t.example_thumb} className="size-10 rounded-md object-cover" alt="" /> : null) },
             { key: 'f', header: 'Famille', sort: (t) => t.family_name, cell: (t) => <div><div className="font-medium">{t.family_name}</div><div className="text-[11.5px] text-mist-400">{t.order_number}{!sessionId && ` · ${t.session_name}`}</div></div> },
-            { key: 'c', header: 'Création', sort: (t) => t.style_name ?? '', cell: (t) => (t.kind === 'composition' ? `${t.style_name} · ${t.iris_count} iris${t.orientation ? ` · ${ORIENTATION_LABEL[t.orientation].toLowerCase()}` : ''}` : `${t.item_product} ${t.item_variant ?? ''} ×${t.item_qty}${taskPhotos(t) ? ` — ${taskPhotos(t)}` : ''}`) },
+            { key: 'c', header: 'Création', sort: (t) => t.style_name ?? '', cell: (t) => (t.kind === 'manuel' ? `✎ ${t.title ?? ''}` : t.kind === 'composition' ? `${t.style_name} · ${t.iris_count} iris${t.orientation ? ` · ${ORIENTATION_LABEL[t.orientation].toLowerCase()}` : ''}` : `${t.item_product} ${t.item_variant ?? ''} ×${t.item_qty}${taskPhotos(t) ? ` — ${taskPhotos(t)}` : ''}`) },
             { key: 'p', header: 'Participants / réf.', cell: (t) => <div className="max-w-[240px] text-[12.5px]"><div className="truncate">{t.participant_names}</div><div className="truncate font-mono text-mist-400">{t.refs.map((r) => r.reference).join(' ')}</div></div> },
             { key: 'i', header: 'Produits', cell: (t) => <div className="max-w-[260px] truncate text-[12.5px] text-mist-300">{t.items.map((i) => `${i.product_name} ${i.variant_name ?? ''} ×${i.qty}`).join(' · ')}</div> },
             { key: 's', header: 'Statut', sort: (t) => t.status, cell: (t) => <StatusSelect t={t} /> },
@@ -202,17 +204,20 @@ function TasksView({ sessionId }: { sessionId?: string }) {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-2">{ts.map((t) => <Fragment key={t.id}>{TaskCard({ t })}</Fragment>)}</div></div>
         ))}</div>
       )}
+      {newOpen && <NewTaskDialog sessionId={sessionId} defaultStatus={status && status !== 'open' && status !== 'deleted' ? status as TaskStatus : 'a_realiser'} onClose={() => setNewOpen(false)} onSaved={() => { setNewOpen(false); data.reload(); }} />}
       {recOpen && <ReceptionDialog all={(data.data ?? []).filter((t) => !t.deleted_at)} selected={tasks.filter((t) => sel.includes(t.id))} onClose={() => setRecOpen(false)} />}
       {awaitOpen && <AwaitingDialog sessionId={sessionId} onClose={() => setAwaitOpen(false)} onCsv={exportAwaiting} />}
-      <NoteDialog task={noteTask} onClose={() => setNoteTask(null)} onSave={(n) => act(() => setTaskNotes(noteTask!.id, n).then(data.reload)).then(() => setNoteTask(null))} />
+      <NoteDialog task={noteTask} onClose={() => setNoteTask(null)} onSave={(n, title) => act(async () => { if (title != null && title.trim() && title.trim() !== noteTask!.title) await renameTask(noteTask!.id, title); await setTaskNotes(noteTask!.id, n); await data.reload(); }).then(() => setNoteTask(null))} />
     </>
   );
 }
 
-function NoteDialog({ task, onClose, onSave }: { task: Task | null; onClose: () => void; onSave: (n: string) => void }) {
-  const [n, setN] = useState('');
+function NoteDialog({ task, onClose, onSave }: { task: Task | null; onClose: () => void; onSave: (n: string, title?: string) => void }) {
+  const [n, setN] = useState<string | null>(null);
+  const [title, setTitle] = useState<string | null>(null);
   return (
-    <Modal open={!!task} onClose={onClose} title={`Note interne — ${task?.family_name ?? ''}`} size="sm" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" onClick={() => onSave(n)}>Enregistrer</Button></>}>
+    <Modal open={!!task} onClose={() => { setN(null); setTitle(null); onClose(); }} title={`${task?.kind === 'manuel' ? 'Tâche' : 'Note interne'} — ${task?.family_name ?? ''}`} size="sm" footer={<><Button variant="ghost" onClick={() => { setN(null); setTitle(null); onClose(); }}>Annuler</Button><Button variant="gold" onClick={() => { onSave(n ?? task?.notes ?? '', title ?? undefined); setN(null); setTitle(null); }}>Enregistrer</Button></>}>
+      {task?.kind === 'manuel' && <Field label="À faire" className="mb-3"><Input key={`t${task.id}`} defaultValue={task.title ?? ''} onChange={(e) => setTitle(e.target.value)} /></Field>}
       <Textarea key={task?.id} autoFocus rows={5} defaultValue={task?.notes ?? ''} onChange={(e) => setN(e.target.value)} />
     </Modal>
   );
@@ -399,6 +404,35 @@ function ReceptionDialog({ all, selected, onClose }: { all: Task[]; selected: Ta
             </button>); })}
         </div>}
         {!onlySel && <button type="button" className="text-[12px] text-mist-400 hover:text-gold-300" onClick={() => setSteps(REC_DEFAULT)}>Revenir à « Commandé fournisseur + Reçu »</button>}
+      </div>
+    </Modal>
+  );
+}
+
+/** Nouvelle tâche à la main sur une commande validée (refaire un montage, retoucher…) : elle suit le kanban comme les autres. */
+function NewTaskDialog({ sessionId, defaultStatus, onClose, onSaved }: { sessionId?: string; defaultStatus: TaskStatus; onClose: () => void; onSaved: () => void }) {
+  const orders = useAsync(() => ordersForTask(sessionId), [sessionId]);
+  const [q, setQ] = useState('');
+  const [f, setF] = useState({ orderId: '', title: '', status: defaultStatus, priority: 0, notes: '' });
+  const list = (orders.data ?? []).filter((o) => !q.trim() || `${o.family} ${o.first ?? ''} ${o.number} ${o.session}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const save = () => act(() => createManualTask(f).then(onSaved), 'Tâche ajoutée');
+  return (
+    <Modal open onClose={onClose} title="Nouvelle tâche" subtitle="Ajoutée à la commande choisie, elle suit le kanban comme les autres (glisser, urgence, note)."
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="gold" disabled={!f.orderId || !f.title.trim()} onClick={save}>Ajouter</Button></>}>
+      <div className="space-y-4">
+        <Field label="Commande"><SearchInput value={q} onChange={setQ} placeholder="Client, n° de commande, séance…" /></Field>
+        <div className="max-h-48 overflow-y-auto rounded-lg border border-ink-700">
+          {!orders.data ? <Loading /> : !list.length ? <div className="px-3 py-3 text-[12.5px] text-mist-400">Aucune commande validée.</div> : list.slice(0, 60).map((o) => (
+            <button key={o.id} type="button" onClick={() => setF({ ...f, orderId: o.id })} className={cx('flex w-full items-center gap-3 px-3 py-2 text-left text-[13px] hover:bg-ink-800', f.orderId === o.id && 'bg-gold-500/15 font-medium text-gold-200')}>
+              <span className="flex-1 truncate">{[o.first, o.family].filter(Boolean).join(' ')}</span><span className="text-[12px] text-mist-400">{o.session}</span><span className="font-mono text-[12px] text-mist-400">{o.number}</span>
+            </button>))}
+        </div>
+        <Field label="À faire"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Refaire le montage Galaxie, retoucher la photo 015…" onKeyDown={(e) => { if (e.key === 'Enter' && f.orderId && f.title.trim()) save(); }} /></Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Étape"><Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as TaskStatus })}>{FULL_FLOW.map((k) => <option key={k} value={k}>{TASK_STATUS[k]}</option>)}</Select></Field>
+          <Field label="Urgence"><Select value={f.priority} onChange={(e) => setF({ ...f, priority: Number(e.target.value) })}>{PRIORITY_LABEL.map((l, i) => <option key={l} value={i}>{l}</option>)}</Select></Field>
+        </div>
+        <Field label="Note (facultatif)"><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       </div>
     </Modal>
   );

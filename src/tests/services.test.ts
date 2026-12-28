@@ -2027,6 +2027,29 @@ describe('suivi des livraisons', () => {
   });
 });
 
+describe('tâche manuelle en postproduction', () => {
+  it('ajoutée sur une commande, suit le kanban, gardée à la correction, hors liste de réception', async () => {
+    const P = await import('../services/production');
+    const x = await setupSale();
+    const items = [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression' as const, productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 0 }];
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items }, 'validee');
+    await expect(P.createManualTask({ orderId: o.id, title: '  ' })).rejects.toThrow('faire');
+    expect((await P.ordersForTask(x.sid)).map((r) => r.id)).toContain(o.id);
+    const id = await P.createManualTask({ orderId: o.id, title: 'Refaire le montage', priority: 2, notes: 'photo floue' });
+    let t = (await P.listTasks({ sessionId: x.sid })).find((r) => r.id === id)!;
+    expect(t).toMatchObject({ kind: 'manuel', title: 'Refaire le montage', status: 'a_realiser', priority: 2, notes: 'photo floue', hasPrint: true });
+    expect(P.taskLabel(t)).toBe('Refaire le montage');
+    await P.setTaskStatus([id], 'en_cours');
+    await P.renameTask(id, 'Refaire le montage Galaxie');
+    await saveCart({ ...(await loadCart(o.id, false)) }, 'validee'); // correction de la commande : la tâche reste
+    t = (await P.listTasks({ sessionId: x.sid })).find((r) => r.id === id)!;
+    expect(t).toMatchObject({ status: 'en_cours', title: 'Refaire le montage Galaxie' });
+    expect(await P.setOrderStep(o.id, 'commande_fournisseur')).toBe(2);
+    const g = P.receptionGroups(await P.listTasks({ sessionId: x.sid }));
+    expect(g[0].lines.map((l) => l.article)).toEqual(['Acrylique 40 × 40 cm']);
+  });
+});
+
 describe('fichiers HD Iris', () => {
   it('séance Iris : modèle « Fichiers HD Iris » avec le lien du client, envoi depuis la commande', async () => {
     const DL = await import('../services/deliveries');
