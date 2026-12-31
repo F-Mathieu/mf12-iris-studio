@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { ClientRankingTab } from '../components/ClientRanking';
-import { AlertTriangle, Check, Eye, Download, FileDown, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, DataTable, Field, IconButton, Input, Loading, MoneyInput, PageHeader, Select, Stat, Tabs, useAsync, useConfirm } from '../components/ui';
-import { addGeneralExpense, declarationFor, deleteDeclaration, deleteGeneralExpense, GENERAL_EXPENSE_CATEGORIES, listDeclarations, nextDeclaration, purchases, receipts, recordDeclaration, setDeclarationPaid, yearSummary, type GeneralExpenseCategory } from '../services/compta';
+import { AlertTriangle, Check, Eye, FileText, Paperclip, X, Download, FileDown, Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, Card, CardHeader, DataTable, Field, cx, IconButton, Input, Loading, Modal, MoneyInput, PageHeader, Select, Stat, Tabs, useAsync, useConfirm } from '../components/ui';
+import { addDeclarationFile, deleteDeclarationFile, getDeclarationFile, listDeclarationFiles, addGeneralExpense, declarationFor, deleteDeclaration, deleteGeneralExpense, GENERAL_EXPENSE_CATEGORIES, listDeclarations, nextDeclaration, purchases, receipts, recordDeclaration, setDeclarationPaid, yearSummary, type GeneralExpenseCategory } from '../services/compta';
 import { brand } from '../services/documents';
 import { deferredCheques, markChequeCashed } from '../services/orders';
 import { receiptsBookPdf } from '../lib/pdf';
 import { OrderPreviewDialog } from '../components/OrderPreview';
 import { toCsv } from '../lib/csv';
-import { dueDateOf, toEuros } from '../lib/compta';
-import { saveFile, CSV_FILTER, PDF_FILTER } from '../lib/files';
+import { dueDateOf, periodLabel, toEuros } from '../lib/compta';
+import { pickFiles, saveFile, CSV_FILTER, PDF_FILTER, type PickedFile } from '../lib/files';
 import { eur, fmtRate } from '../lib/money';
 import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
@@ -41,10 +41,16 @@ function DeclarationTab() {
   const next = useAsync(() => nextDeclaration(todayIso()), []);
   const history = useAsync(() => listDeclarations(), []);
   const [period, setPeriod] = useState<{ from: string; to: string } | null>(null);
+  const [custom, setCustom] = useState(false);
   const [declaredOn, setDeclaredOn] = useState(todayIso());
+  const [files, setFiles] = useState<PickedFile[]>([]);
+  const docs = useAsync(() => listDeclarationFiles(), []);
+  const [viewFile, setViewFile] = useState<{ name: string; url: string; mime: string; bytes: Uint8Array } | null>(null);
+  const openFile = async (id: string) => { const f = await getDeclarationFile(id); if (f) setViewFile({ ...f, url: URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: f.mime })) }); };
+  const attach = async (declId: string) => { const fs = await pickFiles(DECL_FILTER, true); if (!fs.length) return; await act(async () => { for (const f of fs) await addDeclarationFile(declId, f); }, 'Justificatif joint'); docs.reload(); };
   const p = period ?? (next.data ? { from: next.data.start, to: next.data.end } : null);
   const calc = useAsync(() => (p ? declarationFor(p.from, p.to) : Promise.resolve(null)), [p?.from, p?.to]);
-  const reload = () => { next.reload(); history.reload(); setPeriod(null); };
+  const reload = () => { next.reload(); history.reload(); docs.reload(); setPeriod(null); setCustom(false); setFiles([]); };
   if (!next.data || !p) return <Loading />;
   const d = calc.data;
   return (
@@ -54,9 +60,17 @@ function DeclarationTab() {
       )}
       <Card>
         <CardHeader title="Prochaine déclaration" subtitle={`À déclarer avant le ${fmtDate(dueDateOf(p.to))} sur autoentrepreneur.urssaf.fr — chiffre d’affaires ENCAISSÉ pendant la période (acomptes compris, à leur date).`} />
-        <div className="grid grid-cols-[180px_180px_1fr] items-end gap-4 border-b border-ink-700 px-5 py-4">
-          <Field label="Du"><Input type="date" value={p.from} onChange={(e) => setPeriod({ ...p, from: e.target.value })} /></Field>
-          <Field label="Au"><Input type="date" value={p.to} onChange={(e) => setPeriod({ ...p, to: e.target.value })} /></Field>
+        <div className={cx('grid items-end gap-4 border-b border-ink-700 px-5 py-4', custom ? 'grid-cols-[280px_160px_160px_1fr]' : 'grid-cols-[280px_1fr]')}>
+          <Field label={next.data.periods.some((x) => x.label.startsWith('T')) ? 'Trimestre' : 'Mois'}>
+            <Select value={custom ? 'custom' : next.data.periods.find((x) => x.start === p.from && x.end === p.to)?.key ?? 'custom'} onChange={(e) => {
+              if (e.target.value === 'custom') { setCustom(true); return; }
+              const x = next.data!.periods.find((y) => y.key === e.target.value); if (x) { setCustom(false); setPeriod({ from: x.start, to: x.end }); } }}>
+              {[...next.data.periods].reverse().map((x) => <option key={x.key} value={x.key}>{x.label}{x.declared ? ' — déclaré ✓' : x.end >= todayIso() ? ' — en cours' : ''}</option>)}
+              <option value="custom">Autre période (dates)…</option>
+            </Select>
+          </Field>
+          {custom && <Field label="Du"><Input type="date" value={p.from} onChange={(e) => setPeriod({ ...p, from: e.target.value })} /></Field>}
+          {custom && <Field label="Au"><Input type="date" value={p.to} onChange={(e) => setPeriod({ ...p, to: e.target.value })} /></Field>}
           <div className="pb-2 text-[12.5px] text-mist-400">{d ? `${d.count} encaissement(s) sur la période` : ''}</div>
         </div>
         {!d ? <Loading /> : (
@@ -76,9 +90,13 @@ function DeclarationTab() {
               {d.other_cents > 0 && <div className="flex justify-between"><span className="text-mist-300">Autres contributions</span><span className="tabular">{eur(d.other_cents)}</span></div>}
               <div className="flex justify-between border-t border-ink-700 pt-2 font-semibold"><span>Total à payer (estimation)</span><span className="tabular">{eur(d.charges_cents)}</span></div>
               <Field label="Déclarée le" className="mt-3"><Input type="date" value={declaredOn} onChange={(e) => setDeclaredOn(e.target.value)} /></Field>
+              <div className="pt-1">
+                <Button size="sm" variant="ghost" icon={<Paperclip className="size-3.5" />} onClick={async () => { const fs = await pickFiles(DECL_FILTER, true); if (fs.length) setFiles((x) => [...x, ...fs]); }}>Joindre la déclaration URSSAF</Button>
+                {files.map((f, i) => <div key={i} className="flex items-center gap-2 pl-2 text-[12.5px] text-mist-300"><FileText className="size-3.5 text-mist-400" /><span className="flex-1 truncate">{f.name}</span><button className="text-mist-500 hover:text-red-300" onClick={() => setFiles(files.filter((_, j) => j !== i))}><X className="size-3.5" /></button></div>)}
+              </div>
               <Button className="mt-2 w-full" variant="gold" icon={<Check className="size-4" />} onClick={async () => {
-                if (!(await confirm({ title: 'Déclaration faite ?', text: `Enregistre la déclaration du ${fmtDate(p.from)} au ${fmtDate(p.to)}, faite le ${fmtDate(declaredOn)} : ${toEuros(d.ca_services_cents)} € de prestations${d.ca_sales_cents ? ` et ${toEuros(d.ca_sales_cents)} € de ventes` : ''}. Les montants sont figés.`, confirm: 'Enregistrer' }))) return;
-                await act(() => recordDeclaration(p.from, p.to, declaredOn), 'Déclaration enregistrée').then(reload);
+                if (!(await confirm({ title: 'Déclaration faite ?', text: `Enregistre la déclaration ${periodLabel(p.from, p.to) ? `de ${periodLabel(p.from, p.to)}` : `du ${fmtDate(p.from)} au ${fmtDate(p.to)}`}${files.length ? ` (${files.length} justificatif(s))` : ''}, faite le ${fmtDate(declaredOn)} : ${toEuros(d.ca_services_cents)} € de prestations${d.ca_sales_cents ? ` et ${toEuros(d.ca_sales_cents)} € de ventes` : ''}. Les montants sont figés.`, confirm: 'Enregistrer' }))) return;
+                await act(() => recordDeclaration(p.from, p.to, declaredOn, null, files), 'Déclaration enregistrée').then(reload);
               }}>J’ai fait cette déclaration</Button>
             </div>
           </div>
@@ -87,19 +105,32 @@ function DeclarationTab() {
       <Card>
         <CardHeader title="Déclarations enregistrées" subtitle="Montants figés au moment de la déclaration. Un écart signale un encaissement ajouté ou supprimé après coup." />
         <DataTable rows={history.data ?? []} rowKey={(r) => r.id} empty={<div className="px-5 py-6 text-[13px] text-mist-400">Aucune déclaration enregistrée.</div>} columns={[
-          { key: 'p', header: 'Période', cell: (r) => `${fmtDate(r.period_start)} → ${fmtDate(r.period_end)}` },
+          { key: 'p', header: 'Période', cell: (r) => <div><div className="font-medium">{periodLabel(r.period_start, r.period_end) ?? `${fmtDate(r.period_start)} → ${fmtDate(r.period_end)}`}</div>{periodLabel(r.period_start, r.period_end) && <div className="text-[11.5px] text-mist-400">{fmtDate(r.period_start)} → {fmtDate(r.period_end)}</div>}</div> },
           { key: 'ca', header: 'CA déclaré', align: 'right', cell: (r) => `${toEuros(r.ca_services_cents + r.ca_sales_cents).toLocaleString('fr-FR')} €` },
           { key: 'c', header: 'Cotisations + impôt', align: 'right', cell: (r) => eur(r.social_cents + r.tax_cents + r.other_cents) },
           { key: 'd', header: 'Déclarée le', cell: (r) => fmtDate(r.declared_at) },
+          { key: 'f', header: 'Justificatif', cell: (r) => (
+            <div className="flex flex-col items-start gap-0.5">
+              {(docs.data ?? []).filter((f) => f.declaration_id === r.id).map((f) => (
+                <span key={f.id} className="inline-flex max-w-56 items-center gap-1 text-[12.5px]"><button className="flex min-w-0 items-center gap-1 text-gold-300 hover:underline" title="Voir le justificatif" onClick={() => openFile(f.id)}><FileText className="size-3.5 shrink-0" /><span className="truncate">{f.name}</span></button>
+                  <button className="text-mist-500 hover:text-red-300" title="Retirer ce fichier" onClick={async () => (await confirm({ title: 'Retirer ce justificatif ?', text: f.name, danger: true, confirm: 'Retirer' })) && act(() => deleteDeclarationFile(f.id)).then(docs.reload)}><X className="size-3" /></button></span>))}
+              <button className="inline-flex items-center gap-1 text-[12px] text-mist-400 hover:text-mist-100" onClick={() => attach(r.id)}><Paperclip className="size-3" />Joindre</button>
+            </div>) },
           { key: 'gap', header: '', cell: (r) => <GapCheck from={r.period_start} to={r.period_end} declared={r.ca_services_cents + r.ca_sales_cents} /> },
           { key: 'paid', header: 'Payée', cell: (r) => (
             <label className="flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" className="accent-green-500" checked={!!r.paid_at} onChange={(e) => act(() => setDeclarationPaid(r.id, e.target.checked ? todayIso() : null)).then(history.reload)} />{r.paid_at ? fmtDate(r.paid_at) : 'non'}</label>) },
-          { key: 'x', header: '', align: 'right', cell: (r) => <IconButton title="Supprimer cet enregistrement (pas la déclaration URSSAF)" onClick={async () => (await confirm({ title: 'Supprimer cet enregistrement ?', text: 'Cela ne change rien sur le site de l’URSSAF.', danger: true, confirm: 'Supprimer' })) && act(() => deleteDeclaration(r.id)).then(reload)}><Trash2 className="size-4" /></IconButton> },
+          { key: 'x', header: '', align: 'right', cell: (r) => <IconButton title="Supprimer cet enregistrement (pas la déclaration URSSAF)" onClick={async () => (await confirm({ title: 'Supprimer cet enregistrement ?', text: 'Cela ne change rien sur le site de l’URSSAF. Les justificatifs joints sont aussi supprimés.', danger: true, confirm: 'Supprimer' })) && act(() => deleteDeclaration(r.id)).then(reload)}><Trash2 className="size-4" /></IconButton> },
         ]} />
       </Card>
+      {viewFile && (
+        <Modal open size="xl" onClose={() => { URL.revokeObjectURL(viewFile.url); setViewFile(null); }} title={viewFile.name}
+          footer={<Button icon={<Download className="size-4" />} onClick={() => act(() => saveFile(viewFile.name, viewFile.bytes), 'Fichier enregistré')}>Enregistrer une copie</Button>}>
+          {viewFile.mime.startsWith('image/') ? <img src={viewFile.url} alt="" className="mx-auto max-h-[70vh]" /> : <iframe src={viewFile.url} title={viewFile.name} className="h-[70vh] w-full rounded-lg bg-white" />}
+        </Modal>)}
     </div>
   );
 }
+const DECL_FILTER = [{ name: 'PDF ou image', extensions: ['pdf', 'jpg', 'jpeg', 'png'] }];
 
 function GapCheck({ from, to, declared }: { from: string; to: string; declared: number }) {
   const now = useAsync(() => declarationFor(from, to), [from, to]);

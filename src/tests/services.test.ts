@@ -828,7 +828,22 @@ describe('compta', () => {
     const d = await declarationFor('2026-09-01', '2026-11-30');
     expect(d).toMatchObject({ total_cents: 5000, ca_services_cents: 5000, social_cents: 1060 });
     await setSetting('activity_start', '2026-09-15');
-    expect(await nextDeclaration('2026-12-05')).toMatchObject({ start: '2026-09-15', end: '2026-11-30', ready: true, configured: true });
+    // calendar months from the activity start: Septembre (dès le 15) → Décembre (en cours) ; the first undeclared closed month is proposed
+    let n = await nextDeclaration('2026-12-05');
+    expect(n).toMatchObject({ start: '2026-09-15', end: '2026-09-30', ready: true, configured: true });
+    expect(n.periods.map((x) => x.label)).toEqual(['Septembre 2026', 'Octobre 2026', 'Novembre 2026', 'Décembre 2026']);
+    const { addDeclarationFile, listDeclarationFiles, getDeclarationFile, deleteDeclaration } = await import('../services/compta');
+    const sep = await recordDeclaration('2026-09-15', '2026-09-30', '2026-10-20', null, [{ name: 'urssaf-septembre.pdf', bytes: new Uint8Array([37, 80, 68, 70]) }]);
+    n = await nextDeclaration('2026-12-05');
+    expect(n).toMatchObject({ start: '2026-10-01', end: '2026-10-31' });
+    expect(n.periods[0].declared).toBe(true);
+    const files = await listDeclarationFiles();
+    expect(files.map((f) => [f.declaration_id, f.name, f.mime, f.size])).toEqual([[sep, 'urssaf-septembre.pdf', 'application/pdf', 4]]);
+    expect([...(await getDeclarationFile(files[0].id))!.bytes]).toEqual([37, 80, 68, 70]);
+    await addDeclarationFile(sep, { name: 'recu.png', bytes: new Uint8Array([1]) });
+    await expect(addDeclarationFile('nope', { name: 'x.pdf', bytes: new Uint8Array([1]) })).rejects.toThrow('introuvable');
+    await deleteDeclaration(sep);
+    expect(await listDeclarationFiles()).toEqual([]);
     await recordDeclaration('2026-09-15', '2026-11-30', '2026-12-10');
     await expect(recordDeclaration('2026-11-01', '2026-12-31', '2027-01-10')).rejects.toThrow('chevauche');
     expect((await listDeclarations())[0]).toMatchObject({ ca_services_cents: 5000, declared_at: '2026-12-10' });

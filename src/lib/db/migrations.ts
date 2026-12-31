@@ -626,6 +626,13 @@ ALTER TABLE production_tasks_v51 RENAME TO production_tasks;
 CREATE INDEX idx_pt_order ON production_tasks(order_id);
 CREATE INDEX idx_pt_status ON production_tasks(status);
 `,
+  /* 52 — justificatifs joints à une déclaration URSSAF enregistrée (PDF de l’accusé de réception…) */ `
+CREATE TABLE urssaf_declaration_files (
+  id TEXT PRIMARY KEY, declaration_id TEXT NOT NULL REFERENCES urssaf_declarations(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX idx_udf_decl ON urssaf_declaration_files(declaration_id);
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

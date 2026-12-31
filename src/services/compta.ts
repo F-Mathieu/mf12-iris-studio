@@ -7,7 +7,8 @@ import type { Stmt } from '../lib/db/types';
 import { PAYMENT_METHODS, type PaymentMethod } from './orders';
 import { clientName } from './invoices';
 import { microCharges, microFromSettings } from '../lib/micro';
-import { proratedCeiling, suggestPeriod } from '../lib/compta';
+import { declarationPeriods, proratedCeiling } from '../lib/compta';
+import { fromBase64, MAX_ATTACHMENT_BYTES, mimeOfName, toBase64 } from './attachments';
 
 export interface Receipt {
   /** order_id null: payment of a deleted order (kept in the book). */
@@ -71,24 +72,46 @@ export interface Declaration { id: string; period_start: string; period_end: str
 export const listDeclarations = () => sel<Declaration>('SELECT * FROM urssaf_declarations ORDER BY period_start DESC');
 
 /** Records the declaration made on the URSSAF site (amounts frozen as computed now). */
-export async function recordDeclaration(from: string, to: string, declaredAt: string, note?: string | null) {
+export async function recordDeclaration(from: string, to: string, declaredAt: string, note?: string | null, files: { name: string; bytes: Uint8Array; mime?: string }[] = []) {
   if (from > to) throw new Error('Période invalide.');
   const overlap = await one('SELECT id FROM urssaf_declarations WHERE NOT (period_end < ? OR period_start > ?)', [from, to]);
   if (overlap) throw new Error('Cette période chevauche une déclaration déjà enregistrée.');
   const d = await declarationFor(from, to);
-  await batch([insertStmt('urssaf_declarations', { id: uid(), period_start: from, period_end: to, ca_services_cents: d.ca_services_cents, ca_sales_cents: d.ca_sales_cents,
+  const id = uid();
+  await batch([insertStmt('urssaf_declarations', { id, period_start: from, period_end: to, ca_services_cents: d.ca_services_cents, ca_sales_cents: d.ca_sales_cents,
     social_cents: d.social_cents, tax_cents: d.tax_cents, other_cents: d.other_cents, declared_at: declaredAt, paid_at: null, note: note ?? null, created_at: nowIso() })]);
+  for (const f of files) await addDeclarationFile(id, f);
+  return id;
 }
+/* ---------- justificatifs de déclaration (PDF URSSAF), stockés dans la base → inclus dans les sauvegardes */
+export interface DeclarationFile { id: string; declaration_id: string; name: string; mime: string; size: number; created_at: string }
+export const listDeclarationFiles = () => sel<DeclarationFile>('SELECT id, declaration_id, name, mime, size, created_at FROM urssaf_declaration_files ORDER BY created_at');
+export async function addDeclarationFile(declarationId: string, f: { name: string; bytes: Uint8Array; mime?: string }) {
+  if (!f.bytes.length) throw new Error(`Fichier vide : ${f.name}`);
+  if (f.bytes.length > MAX_ATTACHMENT_BYTES) throw new Error(`« ${f.name} » dépasse 20 Mo.`);
+  if (!(await one('SELECT id FROM urssaf_declarations WHERE id=?', [declarationId]))) throw new Error('Déclaration introuvable.');
+  const name = f.name.trim() || 'declaration-urssaf.pdf';
+  const id = uid();
+  await batch([insertStmt('urssaf_declaration_files', { id, declaration_id: declarationId, name, mime: f.mime || mimeOfName(name), size: f.bytes.length, data: toBase64(f.bytes), created_at: nowIso() })]);
+  return id;
+}
+export async function getDeclarationFile(id: string) {
+  const r = await one<{ name: string; mime: string; data: string }>('SELECT name, mime, data FROM urssaf_declaration_files WHERE id=?', [id]);
+  return r ? { name: r.name, mime: r.mime, bytes: fromBase64(r.data) } : null;
+}
+export const deleteDeclarationFile = (id: string) => run('DELETE FROM urssaf_declaration_files WHERE id=?', [id]);
 export const setDeclarationPaid = (id: string, paidAt: string | null) => run('UPDATE urssaf_declarations SET paid_at=? WHERE id=?', [paidAt, id]);
-export const deleteDeclaration = (id: string) => run('DELETE FROM urssaf_declarations WHERE id=?', [id]);
+export const deleteDeclaration = (id: string) => batch([{ sql: 'DELETE FROM urssaf_declaration_files WHERE declaration_id=?', params: [id] }, { sql: 'DELETE FROM urssaf_declarations WHERE id=?', params: [id] }]);
 
-/** Next period to declare (from settings: activity start date, monthly / quarterly). */
+/** Periods to declare (calendar months or quarters from the activity start) with their state; `start/end` = first closed period not declared yet (else the current one). */
 export async function nextDeclaration(today: string) {
   const s = await getSettings();
-  const last = await one<{ e: string | null }>('SELECT max(period_end) e FROM urssaf_declarations');
+  const decl = await sel<{ period_start: string; period_end: string }>('SELECT period_start, period_end FROM urssaf_declarations');
   const start = s.activity_start || `${today.slice(0, 4)}-01-01`;
-  const p = suggestPeriod(last?.e ?? null, start, today, s.urssaf_frequency === 'trimestrielle' ? 'trimestrielle' : 'mensuelle');
-  return { ...p, ready: p.end < today, configured: !!s.activity_start };
+  const periods = declarationPeriods(start, today, s.urssaf_frequency === 'trimestrielle' ? 'trimestrielle' : 'mensuelle')
+    .map((p) => ({ ...p, declared: decl.some((d) => !(d.period_end < p.start || d.period_start > p.end)) }));
+  const p = periods.find((x) => !x.declared && x.end < today) ?? periods.find((x) => !x.declared) ?? periods[periods.length - 1];
+  return { periods, start: p.start, end: p.end, due: p.due, ready: p.end < today, configured: !!s.activity_start };
 }
 
 /* ---------- expenses */

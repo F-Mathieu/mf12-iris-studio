@@ -109,9 +109,17 @@ describe('micro-entreprise : cotisations sur le CA', () => {
   });
 });
 
-import { dueDateOf, proratedCeiling, suggestPeriod, toEuros } from '../lib/compta';
+import { declarationPeriods, dueDateOf, periodLabel, proratedCeiling, suggestPeriod, toEuros } from '../lib/compta';
 describe('compta : périodes URSSAF et seuils', () => {
   it('1re déclaration : du début d’activité à la fin du mois précédent ; ensuite mois par mois', () => {
+    expect(declarationPeriods('2026-08-13', '2026-10-02', 'mensuelle').map((p) => [p.label, p.start, p.end, p.due])).toEqual([
+      ['Août 2026', '2026-08-13', '2026-08-31', '2026-09-30'], ['Septembre 2026', '2026-09-01', '2026-09-30', '2026-10-31'], ['Octobre 2026', '2026-10-01', '2026-10-31', '2026-11-30']]);
+    expect(declarationPeriods('2026-08-13', '2027-01-05', 'trimestrielle').map((p) => [p.label, p.start, p.end])).toEqual([
+      ['T3 2026 (juillet – septembre)', '2026-08-13', '2026-09-30'], ['T4 2026 (octobre – décembre)', '2026-10-01', '2026-12-31'], ['T1 2027 (janvier – mars)', '2027-01-01', '2027-03-31']]);
+    expect(periodLabel('2026-08-13', '2026-08-31')).toBe('Août 2026');
+    expect(periodLabel('2026-02-01', '2026-02-28')).toBe('Février 2026');
+    expect(periodLabel('2026-10-01', '2026-12-31')).toBe('T4 2026');
+    expect(periodLabel('2026-08-13', '2026-11-30')).toBeNull();
     expect(suggestPeriod(null, '2026-09-15', '2026-12-05', 'mensuelle')).toEqual({ start: '2026-09-15', end: '2026-11-30', due: '2026-12-31' });
     expect(suggestPeriod('2026-11-30', '2026-09-15', '2027-01-03', 'mensuelle')).toEqual({ start: '2026-12-01', end: '2026-12-31', due: '2027-01-31' });
     expect(suggestPeriod('2026-12-31', '2026-09-15', '2027-04-02', 'trimestrielle').end).toBe('2027-03-31');

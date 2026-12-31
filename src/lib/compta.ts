@@ -24,6 +24,38 @@ export function suggestPeriod(lastEnd: string | null, activityStart: string, tod
   return { start, end, due: dueDateOf(end) };
 }
 
+const MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+export interface DeclPeriod { key: string; label: string; start: string; end: string; due: string }
+/**
+ * Calendar periods to declare (one per month, or per quarter), from the activity start up to the period containing `today`.
+ * The first one starts at the activity start (e.g. 13 août → 31 août = « Août 2026 »).
+ */
+export function declarationPeriods(activityStart: string, today: string, frequency: 'mensuelle' | 'trimestrielle'): DeclPeriod[] {
+  const out: DeclPeriod[] = [];
+  const step = frequency === 'trimestrielle' ? 3 : 1;
+  const a = parse(activityStart);
+  let y = a.getUTCFullYear(), m = Math.floor(a.getUTCMonth() / step) * step;
+  for (let guard = 0; guard < 400; guard++) {
+    const first = ymd(new Date(Date.UTC(y, m, 1, 12)));
+    if (first > today) break;
+    const end = ymd(new Date(Date.UTC(y, m + step, 0, 12)));
+    const start = first < activityStart ? activityStart : first;
+    const label = step === 3 ? `T${m / 3 + 1} ${y} (${MONTHS[m].toLowerCase()} – ${MONTHS[m + 2].toLowerCase()})` : `${MONTHS[m]} ${y}`;
+    out.push({ key: `${y}-${pad(m + 1)}`, label, start, end, due: dueDateOf(end) });
+    m += step; if (m >= 12) { m -= 12; y++; }
+  }
+  return out;
+}
+/** Readable name of a declared period: « Août 2026 », « T1 2027 » or the dates. */
+export function periodLabel(start: string, end: string) {
+  const s = parse(start), e = parse(end);
+  const sameMonth = s.getUTCFullYear() === e.getUTCFullYear() && s.getUTCMonth() === e.getUTCMonth();
+  if (sameMonth && end === lastDayOfMonth(end)) return `${MONTHS[e.getUTCMonth()]} ${e.getUTCFullYear()}`;
+  const q = s.getUTCMonth() % 3 === 0 && s.getUTCDate() === 1 && e.getUTCMonth() === s.getUTCMonth() + 2 && s.getUTCFullYear() === e.getUTCFullYear() && end === lastDayOfMonth(end);
+  if (q) return `T${s.getUTCMonth() / 3 + 1} ${s.getUTCFullYear()}`;
+  return null;
+}
+
 /** A yearly ceiling is prorated in the year the activity started (days of activity / days of the year). */
 export function proratedCeiling(ceiling: number, year: number, activityStart?: string | null) {
   if (!activityStart || !activityStart.startsWith(String(year))) return ceiling;
