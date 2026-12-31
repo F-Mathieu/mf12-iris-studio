@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { ClientRankingTab } from '../components/ClientRanking';
-import { AlertTriangle, Check, Download, FileDown, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Eye, Download, FileDown, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, DataTable, Field, IconButton, Input, Loading, MoneyInput, PageHeader, Select, Stat, Tabs, useAsync, useConfirm } from '../components/ui';
 import { addGeneralExpense, declarationFor, deleteDeclaration, deleteGeneralExpense, GENERAL_EXPENSE_CATEGORIES, listDeclarations, nextDeclaration, purchases, receipts, recordDeclaration, setDeclarationPaid, yearSummary, type GeneralExpenseCategory } from '../services/compta';
 import { brand } from '../services/documents';
 import { deferredCheques, markChequeCashed } from '../services/orders';
 import { receiptsBookPdf } from '../lib/pdf';
+import { OrderPreviewDialog } from '../components/OrderPreview';
 import { toCsv } from '../lib/csv';
 import { dueDateOf, toEuros } from '../lib/compta';
 import { saveFile, CSV_FILTER, PDF_FILTER } from '../lib/files';
@@ -111,6 +112,7 @@ const yearStart = () => `${todayIso().slice(0, 4)}-01-01`;
 function ReceiptsTab() {
   const nav = useNavigate();
   const [f, setF] = useState({ from: yearStart(), to: todayIso() });
+  const [preview, setPreview] = useState<string | null>(null);
   const rows = useAsync(() => receipts(f.from, f.to), [f.from, f.to]);
   const total = (rows.data ?? []).reduce((s, r) => s + r.amount_cents, 0);
   const csv = () => act(() => saveFile(`livre-des-recettes-${f.from}-${f.to}.csv`, toCsv(['Date', 'Client', 'Référence (facture / commande)', 'Nature', 'Mode de règlement', 'Montant'],
@@ -120,6 +122,7 @@ function ReceiptsTab() {
   const cashed = (id: string) => act(() => markChequeCashed(id).then(() => { cheques.reload(); rows.reload(); }), 'Chèque encaissé : ajouté au livre des recettes');
   return (
     <div className="space-y-5">
+    {preview && <OrderPreviewDialog orderId={preview} onClose={() => setPreview(null)} />}
     {(cheques.data?.length ?? 0) > 0 && (
       <Card>
         <CardHeader title="Chèques à encaisser" subtitle="Commandes payées par chèque différé : hors livre des recettes et hors chiffre à déclarer jusqu’à ce que vous cliquiez « Encaissé » (ils y entrent à cette date)." />
@@ -142,7 +145,10 @@ function ReceiptsTab() {
       {!rows.data ? <Loading /> : <DataTable rows={rows.data} rowKey={(r) => r.id} empty={<div className="px-5 py-6 text-[13px] text-mist-400">Aucun encaissement sur la période.</div>} columns={[
         { key: 'd', header: 'Date', sort: (r) => r.date, cell: (r) => fmtDate(r.date) },
         { key: 'c', header: 'Client', sort: (r) => r.client, cell: (r) => <div><div>{r.client}</div><div className="text-[12px] text-mist-400">{r.session}</div></div> },
-        { key: 'ref', header: 'Référence', cell: (r) => <span className="font-mono text-[12px]">{r.invoice ?? `Cde ${r.order_number}`}</span> },
+        { key: 'ref', header: 'Référence', cell: (r) => r.order_id ? (
+          <span className="inline-flex items-center gap-1.5"><button className="font-mono text-[12px] text-gold-300 hover:underline" title={`Ouvrir la commande ${r.order_number}`} onClick={() => nav(`/commandes/${r.order_id}`)}>{r.invoice ?? `Cde ${r.order_number}`}</button>
+            <button className="rounded p-0.5 text-mist-400 hover:bg-ink-700 hover:text-gold-300" title="Aperçu de la commande" onClick={() => setPreview(r.order_id)}><Eye className="size-3.5" /></button></span>)
+          : <span className="font-mono text-[12px]">{r.invoice ?? `Cde ${r.order_number}`}</span> },
         { key: 'm', header: 'Mode', cell: (r) => r.method },
         { key: 'a', header: 'Montant', align: 'right', sort: (r) => r.amount_cents, cell: (r) => eur(r.amount_cents) },
       ]} />}

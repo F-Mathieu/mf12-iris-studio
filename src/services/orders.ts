@@ -347,3 +347,20 @@ export async function setChequeCashOn(id: string, date: string) {
 }
 export const setPaymentPlan = (orderId: string, due: string | null, note: string | null) =>
   batch([updateStmt('orders', orderId, { payment_due_date: due, payment_note: note, updated_at: nowIso() })]);
+
+/** Aperçu rapide d’une commande (Compta → Livre des recettes) : client, lignes, remises, règlements. Lecture seule. */
+export async function orderPreview(id: string) {
+  const o = await one<{ id: string; number: string; status: OrderStatus; subtotal_cents: number; discount_cents: number; total_cents: number; created_at: string; validated_at: string | null; session_name: string; session_date: string | null; family_name: string; first: string | null; email: string | null; phone: string | null; invoice: string | null }>(
+    `SELECT o.id, o.number, o.status, o.subtotal_cents, o.discount_cents, o.total_cents, o.created_at, o.validated_at, s.name session_name, s.date session_date, f.name family_name, f.contact_first_name first, f.email, f.phone,
+       (SELECT number FROM invoices v WHERE v.order_id=o.id AND v.kind='facture' ORDER BY v.issued_at DESC LIMIT 1) invoice
+     FROM orders o JOIN sessions s ON s.id=o.session_id JOIN families f ON f.id=o.family_id WHERE o.id=?`, [id]);
+  if (!o) return null;
+  const [comps, items, discounts, payments] = await Promise.all([
+    sel<{ id: string; style_name: string; iris_count: number; participant_names: string | null; fee_cents: number }>('SELECT id, style_name, iris_count, participant_names, fee_cents FROM order_compositions WHERE order_id=? ORDER BY sort', [id]),
+    sel<{ composition_id: string | null; product_name: string; variant_name: string | null; qty: number; line_total_cents: number }>('SELECT composition_id, product_name, variant_name, qty, line_total_cents FROM order_items WHERE order_id=? ORDER BY sort', [id]),
+    sel<{ label: string; amount_cents: number }>('SELECT label, amount_cents FROM order_discounts WHERE order_id=? ORDER BY kind', [id]),
+    sel<Payment>('SELECT * FROM payments WHERE order_id=? ORDER BY paid_at, created_at', [id]),
+  ]);
+  const paid = payments.reduce((s, p) => s + p.amount_cents, 0);
+  return { order: o, comps: comps.map((c) => ({ ...c, items: items.filter((i) => i.composition_id === c.id) })), items: items.filter((i) => !i.composition_id || !comps.some((c) => c.id === i.composition_id)), discounts, payments, paid_cents: paid };
+}

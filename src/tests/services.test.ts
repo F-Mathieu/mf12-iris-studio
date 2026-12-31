@@ -2027,6 +2027,22 @@ describe('suivi des livraisons', () => {
   });
 });
 
+describe('aperçu de commande (Compta)', () => {
+  it('lignes, total, règlements et reste à payer', async () => {
+    const { orderPreview } = await import('../services/orders');
+    const x = await setupSale();
+    const items = [{ key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression' as const, productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 0 }];
+    const o = await saveCart({ ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items }, 'validee');
+    await addPayment(o.id, { amount_cents: 5000, method: 'virement', paid_at: '2026-12-02' });
+    const p = (await orderPreview(o.id))!;
+    expect(p.order.number).toBe(o.number);
+    expect(p.items.map((i) => [i.product_name, i.qty])).toEqual([['Acrylique', 1]]);
+    expect(p.paid_cents).toBe(5000);
+    expect(p.order.total_cents - p.paid_cents).toBe(p.order.total_cents - 5000);
+    expect(await orderPreview('nope')).toBeNull();
+  });
+});
+
 describe('tâche manuelle en postproduction', () => {
   it('ajoutée sur une commande, suit le kanban, gardée à la correction, hors liste de réception', async () => {
     const P = await import('../services/production');
