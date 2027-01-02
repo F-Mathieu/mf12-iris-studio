@@ -34,6 +34,10 @@ export interface CartComposition {
   styleName: string;
   irisCount: number;
   feeCents: number;
+  /** Devis : variante proposée (prix affiché, hors total) — elle et ses articles. */
+  alternative?: boolean;
+  /** Image d’exemple choisie comme référence du montage (media.id). */
+  refMediaId?: string | null;
 }
 export interface CartItem {
   key: string;
@@ -45,6 +49,8 @@ export interface CartItem {
   description?: string | null;
   variantName?: string | null;
   compositionKey?: string | null;
+  /** Devis : variante proposée (prix affiché, hors total). */
+  alternative?: boolean;
   /** Option attached to another line of the cart (e.g. a frame under a print): follows its quantity. */
   parentKey?: string | null;
   styleId?: string | null; // style of the linked composition (for pack/promo selectors)

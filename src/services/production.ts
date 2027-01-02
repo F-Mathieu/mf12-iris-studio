@@ -19,6 +19,7 @@ export interface Task {
   composition_id: string | null; style_id: string | null; style_name: string | null; iris_count: number | null; participant_ids: string | null; participant_names: string | null; instructions: string | null; orientation: import('../lib/formatsGuide').Orientation | null;
   order_item_id: string | null; item_product: string | null; item_variant: string | null; item_qty: number | null; item_category: string | null; item_photos: string | null; item_ppu: number | null; item_slots: string | null; item_orientation: string | null;
   example_thumb: string | null;
+  /** thumbnail of the reference image chosen for the montage (else null) */ ref_thumb?: string | null; is_reference?: boolean;
   items: TaskItem[]; refs: { participant: string; reference: string; file_path: string | null }[]; hasPrint: boolean;
 }
 
@@ -30,7 +31,8 @@ export async function listTasks(f: { sessionId?: string; status?: string; delete
     `SELECT t.*, o.number order_number, o.internal_notes, o.session_id, s.name session_name, o.family_id, fa.name family_name, o.desired_delivery,
        c.style_id, c.style_name, c.iris_count, c.participant_ids, c.participant_names, c.instructions, c.orientation,
        i.product_name item_product, i.variant_name item_variant, i.qty item_qty, i.category item_category, i.photos item_photos, i.orientation item_orientation,
-       (SELECT photos_per_unit FROM products pr WHERE pr.id=i.product_id) item_ppu, (SELECT photo_slots FROM products pr WHERE pr.id=i.product_id) item_slots, NULL example_thumb
+       (SELECT photos_per_unit FROM products pr WHERE pr.id=i.product_id) item_ppu, (SELECT photo_slots FROM products pr WHERE pr.id=i.product_id) item_slots, NULL example_thumb,
+       (SELECT m.thumb FROM media m WHERE m.id=c.ref_media_id) ref_thumb
      FROM production_tasks t JOIN orders o ON o.id=t.order_id JOIN sessions s ON s.id=o.session_id JOIN families fa ON fa.id=o.family_id
      LEFT JOIN order_compositions c ON c.id=t.composition_id LEFT JOIN order_items i ON i.id=t.order_item_id
      WHERE ${w.join(' AND ')} ORDER BY s.date DESC, fa.name COLLATE NOCASE, o.number`, p);
@@ -51,7 +53,9 @@ export async function listTasks(f: { sessionId?: string; status?: string; delete
     : [];
   for (const t of tasks) {
     const ex = examples.filter((e) => e.style_id === t.style_id);
-    t.example_thumb = (ex.find((e) => e.iris_count === t.iris_count) ?? ex[0])?.thumb ?? null;
+    // the reference image chosen with the client wins over the style's example
+    t.example_thumb = t.ref_thumb ?? (ex.find((e) => e.iris_count === t.iris_count) ?? ex[0])?.thumb ?? null;
+    t.is_reference = !!t.ref_thumb;
     t.items = t.composition_id ? items.filter((i) => i.composition_id === t.composition_id) : [];
     const pids: string[] = t.participant_ids ? JSON.parse(t.participant_ids) : [];
     t.refs = refs.filter((r) => pids.includes(r.participant_id)).map((r) => ({ participant: r.first_name, reference: r.reference, file_path: r.file_path }));

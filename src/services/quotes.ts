@@ -19,6 +19,13 @@ export const listQuotes = () => sel<QuoteRow & { client: string; order_number: s
   `SELECT q.*, json_extract(q.data, '$.client.name') client, o.number order_number, o.status order_status
    FROM quotes q LEFT JOIN orders o ON o.id=q.order_id ORDER BY q.issued_at DESC, q.number DESC`);
 
+/** Reference image chosen for each creation (thumbnail), printed beside it on the quote. */
+async function withRefImages(cart: { compositions: { refMediaId?: string | null }[] }, sk: ReturnType<typeof compositionSketches>) {
+  const ids = cart.compositions.map((c) => c.refMediaId).filter((x): x is string => !!x);
+  if (!ids.length) return sk;
+  const rows = await sel<{ id: string; thumb: string }>(`SELECT id, thumb FROM media WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  return sk.map((s, n) => ({ ...s, image: rows.find((r) => r.id === cart.compositions[n]?.refMediaId)?.thumb ?? null }));
+}
 const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /** What the client agrees to: lines, discounts, total, payment schedule. */
 const fingerprint = (d: InvoiceData) => JSON.stringify([d.lines, d.discounts, d.total, d.instalments ?? null, d.client.name, ...(d.remarks ? [d.remarks] : []), ...(d.quoteTerms ? [{ t: d.quoteTerms }] : [])]);
@@ -42,7 +49,7 @@ export async function buildQuoteData(orderId: string, number: string): Promise<I
   const remarks = wedding ? d?.cart.notes.trim() || null : null;
   return {
     ...base, kind: 'devis', validUntil: addDays(base.date, days), quoteTerms: (svc ? s[WEDDING_TERMS_KEY[svc]] ?? DEFAULT_WEDDING_QUOTE_TERMS[svc] : s.quote_terms ?? '').replace(/\{entreprise\}/g, base.seller.tradeName).trim() || null, remarks, deliveryNote: s.quote_delivery_note || null,
-    sketches: d ? compositionSketches(d.cart, await singleVisualStyleIds()) : [],
+    sketches: d ? await withRefImages(d.cart, compositionSketches(d.cart, await singleVisualStyleIds())) : [],
     tu: await (await import('./families')).tutoieOf({ orderId }),
     paid: 0, balance: base.total, payments: [],
     instalments: hasPlan(plan) ? schedule(base.total, plan).map((x) => ({ n: x.n, date: x.date, amount: x.amount_cents, paid: false })) : undefined,

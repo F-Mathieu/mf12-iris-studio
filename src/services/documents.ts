@@ -33,16 +33,17 @@ export async function orderRecapPdf(orderId: string) {
   const { order: o, cart, payments, discounts } = d;
   const covers = await sel<{ style_id: string; thumb: string }>('SELECT e.style_id, m.thumb FROM composition_examples e JOIN media m ON m.id=e.media_id ORDER BY e.sort');
   const imageOf = async (styleId: string | null) => { const t = covers.find((x) => x.style_id === styleId)?.thumb; return t ? cropForPdf(t, 1, 480) : null; };
-  const images = await Promise.all(cart.compositions.map((c) => imageOf(c.styleId)));
+  const refs = await sel<{ id: string; thumb: string }>(`SELECT id, thumb FROM media WHERE id IN (${cart.compositions.map(() => '?').join(',') || "''"})`, cart.compositions.map((c) => c.refMediaId ?? ''));
+  const images = await Promise.all(cart.compositions.map((c) => { const r = refs.find((x) => x.id === c.refMediaId)?.thumb; return r ? cropForPdf(r, 1, 480) : imageOf(c.styleId); }));
   return clientRecapPdf({
     draft: o.status === 'brouillon',
     sketches: compositionSketches(cart, await singleVisualStyleIds()),
     brand: await brand(), number: o.number, date: o.validated_at ?? o.created_at, status: ORDER_STATUS[o.status], session: o.session_name,
     family: clientName(o.contact_first_name, o.family_name), contact: [o.family_phone, o.family_email].filter(Boolean).join(' · '),
-    compositions: cart.compositions.map((c, n) => ({ style: c.styleName, iris: c.irisCount, participants: c.participantNames, fee: c.feeCents, image: images[n],
+    compositions: cart.compositions.map((c, n) => ({ style: c.alternative ? `${c.styleName} (variante, non comprise dans le total)` : c.styleName, iris: c.irisCount, participants: c.participantNames, fee: c.feeCents, image: images[n],
       orientation: c.orientation ? ORIENTATION_LABEL[c.orientation].toLowerCase() : null, instructions: c.instructions || null,
-      items: cart.items.filter((i) => i.compositionKey === c.key).map((i) => ({ name: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, qty: i.qty, unit: i.unitPriceCents })) })),
-    looseItems: cart.items.filter((i) => !i.compositionKey).map((i) => ({ name: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}${photosText(i) ? ` (${photosText(i)})` : ''}`, qty: i.qty, unit: i.unitPriceCents })),
+      items: cart.items.filter((i) => i.compositionKey === c.key).map((i) => ({ name: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}${i.alternative && !c.alternative ? ' (variante, non comprise)' : ''}`, qty: i.qty, unit: i.unitPriceCents })) })),
+    looseItems: cart.items.filter((i) => !i.compositionKey).map((i) => ({ name: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}${photosText(i) ? ` (${photosText(i)})` : ''}${i.alternative ? ' (variante, non comprise)' : ''}`, qty: i.qty, unit: i.unitPriceCents })),
     subtotal: o.subtotal_cents, discounts: discounts.map((x) => ({ label: x.label, amount: x.amount_cents })), total: o.total_cents, paid: o.paid_cents,
     paymentStatus: PAYMENT_STATUS[paymentStatus(o.total_cents, o.paid_cents)], payments: payments.map((p) => ({ date: p.paid_at, method: PAYMENT_METHODS[p.method], amount: p.amount_cents })),
     dueDate: o.payment_due_date, notes: o.notes,

@@ -1,3 +1,4 @@
+import { getMediaThumb } from '../services/catalog';
 import { RichView } from '../components/RichEditor';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -109,17 +110,17 @@ export default function OrderDetail() {
             <div className="divide-y divide-ink-700/60">
               {cart.compositions.map((c) => (
                 <div key={c.key} className="px-5 py-3.5">
-                  <div className="flex justify-between"><div><span className="font-semibold">{c.styleName}</span> <span className="text-mist-400">· {c.irisCount} iris {c.participantNames && `· ${c.participantNames}`}</span></div><span className="tabular">{eur(c.feeCents)}</span></div>
+                  <div className="flex justify-between gap-3"><div className="flex items-center gap-2">{c.refMediaId && <RefThumb id={c.refMediaId} />}<span className="font-semibold">{c.styleName}</span> <span className="text-mist-400">· {c.irisCount} iris {c.participantNames && `· ${c.participantNames}`}</span>{c.alternative && <Badge tone="violet">Variante · non comptée</Badge>}</div><span className={c.alternative ? 'text-mist-400 tabular' : 'tabular'}>{c.alternative ? `(${eur(c.feeCents)})` : eur(c.feeCents)}</span></div>
                   {c.orientation && <div className="mt-1 text-[12.5px] text-mist-300">Disposition {ORIENTATION_LABEL[c.orientation].toLowerCase()}</div>}
                   {c.instructions && <div className="mt-1 text-[12.5px] text-mist-400 italic">« {c.instructions} »</div>}
                   {cart.items.filter((i) => i.compositionKey === c.key).map((i) => (
-                    <div key={i.key} className="mt-1.5 flex justify-between pl-4 text-[13px] text-mist-200"><span>{i.productName}{i.variantName ? ` — ${i.variantName}` : ''} × {i.qty} <span className="text-mist-400">({eur(i.unitPriceCents)})</span></span><span className="tabular">{eur(i.qty * i.unitPriceCents)}</span></div>
+                    <div key={i.key} className="mt-1.5 flex justify-between pl-4 text-[13px] text-mist-200"><span>{i.productName}{i.variantName ? ` — ${i.variantName}` : ''} × {i.qty} <span className="text-mist-400">({eur(i.unitPriceCents)})</span>{i.alternative && <Badge tone="violet" className="ml-2">Variante</Badge>}</span><span className={i.alternative || c.alternative ? 'text-mist-400 tabular' : 'tabular'}>{eur(i.qty * i.unitPriceCents)}</span></div>
                   ))}
                 </div>
               ))}
               {cart.items.filter((i) => !i.compositionKey).map((i) => (
                 <div key={i.key} className="px-5 py-3 text-[13.5px]">
-                  <div className="flex justify-between"><span>{i.productName}{i.variantName ? ` — ${i.variantName}` : ''} × {i.qty}</span><span className="tabular">{eur(i.qty * i.unitPriceCents)}</span></div>
+                  <div className="flex justify-between"><span>{i.productName}{i.variantName ? ` — ${i.variantName}` : ''} × {i.qty}{i.alternative && <Badge tone="violet" className="ml-2">Variante · non comptée</Badge>}</span><span className={i.alternative ? 'text-mist-400 tabular' : 'tabular'}>{i.alternative ? `(${eur(i.qty * i.unitPriceCents)})` : eur(i.qty * i.unitPriceCents)}</span></div>
                   {!!chosenPhotos(i.photos).length && <button type="button" className="mt-0.5 text-[11.5px] text-mist-400 hover:text-gold-300" title="Noms de fichiers à coller dans le filtre de Lightroom Classic (Nom de fichier → Contient)"
                     onClick={() => act(async () => navigator.clipboard.writeText(await lightroomList(o.family_id, i.photoSessionId ?? o.session_id, chosenPhotos(i.photos))), 'Liste copiée pour Lightroom')}>Copier pour Lightroom</button>}
                   {(i.photosPerUnit != null || i.category === 'impression') && <PhotoLineInfo i={i} onPhotos={o.status !== 'annulee' && i.photosPerUnit != null ? () => setPhotoLine(i.key) : undefined}
@@ -431,4 +432,10 @@ function SupplierCost({ orderId, o, onSaved }: { orderId: string; o: { supplier_
       </div>
     </div>
   );
+}
+
+/** Reference image chosen for the montage (thumbnail). */
+function RefThumb({ id }: { id: string }) {
+  const t = useAsync(() => getMediaThumb(id), [id]);
+  return t.data ? <img src={t.data} alt="" title="Image de référence du montage" className="size-9 rounded-md object-cover ring-1 ring-gold-400/70" /> : null;
 }

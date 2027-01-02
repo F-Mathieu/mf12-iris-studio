@@ -633,6 +633,11 @@ CREATE TABLE urssaf_declaration_files (
 );
 CREATE INDEX idx_udf_decl ON urssaf_declaration_files(declaration_id);
 `,
+  /* 53 — devis : création / article en « variante » (prix affiché, hors total ; à trancher avant validation) ; image de référence choisie pour le montage */ `
+ALTER TABLE order_compositions ADD COLUMN is_alternative INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE order_compositions ADD COLUMN ref_media_id TEXT;
+ALTER TABLE order_items ADD COLUMN is_alternative INTEGER NOT NULL DEFAULT 0;
+`,
 ];
 
 export async function migrate(db: Db): Promise<number> {

@@ -106,12 +106,13 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
   const lineBlock = (l: InvoiceData['lines'][number], x0: number, tw: number, noDetail = false, gap = 5, fs = 11.5): Block => {
     const detail = noDetail ? undefined : l.detail;
     doc.setFont(SANS, 'bold'); doc.setFontSize(fs);
-    const tl = doc.splitTextToSize(l.label, tw) as string[];
+    const tl = doc.splitTextToSize(l.alternative ? `Variante · ${l.label}` : l.label, tw) as string[];
     const th = tl.length * lineHeight(doc);
     let desc: Seg[][] = [];
     let plain: string[] = [];
     if (detail && l.rich) { doc.setFont(SANS, 'normal'); doc.setFontSize(10.5); desc = layoutRich(doc, detail, tw); }
     else if (detail) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); plain = doc.splitTextToSize(detail, tw) as string[]; }
+    if (l.alternative) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); plain = [...plain, ...(doc.splitTextToSize(`Variante proposée — non comprise dans le total${l.altTotal != null ? ` · total si retenue : ${eur(l.altTotal)}` : ''}`, tw) as string[])]; }
     doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); const dlh = lineHeight(doc); doc.setLineHeightFactor(1.15);
     doc.setFontSize(9.5); const plh = lineHeight(doc);
     const h = th + (desc.length ? 1.5 + desc.length * dlh : 0) + (plain.length ? 0.8 + plain.length * plh : 0) + gap;
@@ -123,7 +124,9 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
       doc.text(String(l.qty), Q_R, y + 0.4, { align: 'right', baseline: 'top' });
       doc.text(eur(l.unit), PU_R, y + 0.4, { align: 'right', baseline: 'top' });
       doc.setFont(SANS, 'bold'); doc.setFontSize(10.5);
-      doc.text(eur(l.total), TOT_R, y + 0.2, { align: 'right', baseline: 'top' });
+      if (l.alternative) doc.setTextColor(...MUTED);
+      doc.text(l.alternative ? `(${eur(l.total)})` : eur(l.total), TOT_R, y + 0.2, { align: 'right', baseline: 'top' });
+      doc.setTextColor(...TEXT);
       let yy = y + th;
       if (desc.length) { doc.setFontSize(10.5); doc.setLineHeightFactor(DESC_LH); yy = drawRich(doc, desc, x0, yy + 1.5, TEXT); doc.setLineHeightFactor(1.15); }
       if (plain.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(plain, x0, yy + 0.8, { baseline: 'top' }); }
@@ -148,13 +151,19 @@ export function salesDocPdf(d: InvoiceData): Uint8Array {
     const named = sk.iris > 1 && sk.names.some((nm) => !/^Iris \d+$/.test(nm));
     const items = named ? sk.names.map((nm, n) => `${n + 1} ${nm}`) : [];
     const legend = !items.length ? [] : doc.getTextWidth(items.join('   ')) <= SK - 4 ? [items.join('   ')] : items.flatMap((t) => doc.splitTextToSize(t, SK - 4) as string[]);
+    // reference image chosen for the montage, above the layout sketch
+    let imgW = 0, imgH = 0;
+    if (sk.image) { try { const pr = doc.getImageProperties(sk.image); imgW = SK - 6; imgH = Math.min(30, (imgW * pr.height) / pr.width); imgW = (imgH * pr.width) / pr.height; } catch { imgW = imgH = 0; } }
+    const imgBlock = imgH ? imgH + 2.5 : 0;
     const skH = 17, legendH = legend.length * 3;
     const linesH = parts.reduce((t, b) => t + b.h, 0);
-    const h = Math.max(linesH, skH + (legendH ? legendH + 3 : 0) + 1) + 3.5;
+    const h = Math.max(linesH, imgBlock + skH + (legendH ? legendH + 3 : 0) + 1) + 3.5;
     blocks.push({ h, draw: (y) => {
       doc.setFillColor(248, 247, 244); doc.roundedRect(BOX_L + 2, y - 3, BOX_W - 4, h - 1.5, 1.6, 1.6, 'F');
-      drawIrisSketch(doc, BOX_L + PAD - 1, y - 1, SK - 6, skH, sk.iris, sk.format[0], sk.format[1], sk.iris > 1 ? sk.orientation : null, sk.iris > 1);
-      if (legend.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(7.2); doc.setTextColor(...MUTED); doc.text(legend, BOX_L + PAD - 1 + (SK - 6) / 2, y + skH + 1.6, { align: 'center', baseline: 'top' }); }
+      if (imgH) doc.addImage(sk.image!, 'JPEG', BOX_L + PAD - 1 + (SK - 6 - imgW) / 2, y - 1, imgW, imgH);
+      const sy = y + imgBlock;
+      drawIrisSketch(doc, BOX_L + PAD - 1, sy - 1, SK - 6, skH, sk.iris, sk.format[0], sk.format[1], sk.iris > 1 ? sk.orientation : null, sk.iris > 1);
+      if (legend.length) { doc.setFont(SANS, 'normal'); doc.setFontSize(7.2); doc.setTextColor(...MUTED); doc.text(legend, BOX_L + PAD - 1 + (SK - 6) / 2, sy + skH + 1.6, { align: 'center', baseline: 'top' }); }
       let yy = y;
       for (const b of parts) { b.draw(yy); yy += b.h; }
     } });

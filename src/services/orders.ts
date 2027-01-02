@@ -59,8 +59,18 @@ export async function pricingContext(sessionId: string) {
   return { priceListId: s.price_list_id, rows, promotions: promos.map(toPromotion) };
 }
 
-export const totalsOf = (cart: Cart, promotions: Awaited<ReturnType<typeof pricingContext>>['promotions']): CartTotals =>
-  computeCart(cart.compositions, cart.items.map((i) => ({ ...i, styleId: cart.compositions.find((c) => c.key === i.compositionKey)?.styleId ?? null })), promotions, cart.manual);
+/** Lines counted in the total: without the « variantes » (a variant creation takes its products with it; a variant print, its frame). */
+export function activeCart<C extends Pick<Cart, 'compositions' | 'items'>>(cart: C): C {
+  const altComps = new Set(cart.compositions.filter((c) => c.alternative).map((c) => c.key));
+  const altItems = new Set(cart.items.filter((i) => i.alternative || (i.compositionKey && altComps.has(i.compositionKey))).map((i) => i.key));
+  return { ...cart, compositions: cart.compositions.filter((c) => !altComps.has(c.key)), items: cart.items.filter((i) => !altItems.has(i.key) && !(i.parentKey && altItems.has(i.parentKey))) };
+}
+export const hasAlternatives = (cart: Pick<Cart, 'compositions' | 'items'>) => cart.compositions.some((c) => c.alternative) || cart.items.some((i) => i.alternative);
+/** Total of the order if this variant (creation or line) were kept. */
+export const totalIfChosen = (cart: Cart, key: string, promotions: Awaited<ReturnType<typeof pricingContext>>['promotions']) =>
+  totalsOf({ ...cart, compositions: cart.compositions.map((c) => (c.key === key ? { ...c, alternative: false } : c)), items: cart.items.map((i) => (i.key === key ? { ...i, alternative: false } : i)) }, promotions).total_cents;
+export const totalsOf = (full: Cart, promotions: Awaited<ReturnType<typeof pricingContext>>['promotions']): CartTotals => { const cart = activeCart(full); return (
+  computeCart(cart.compositions, cart.items.map((i) => ({ ...i, styleId: cart.compositions.find((c) => c.key === i.compositionKey)?.styleId ?? null })), promotions, cart.manual)); };
 
 export const emptyCart = (sessionId: string, familyId: string, registrationId: string | null): Cart => ({
   orderId: null, status: 'brouillon', sessionId, familyId, registrationId, compositions: [], items: [], manual: [], notes: '', desiredDelivery: null,
@@ -69,19 +79,20 @@ export const emptyCart = (sessionId: string, familyId: string, registrationId: s
 export async function loadCart(orderId: string, repriceDraft = true): Promise<Cart> {
   const o = await one<{ id: string; number: string; status: OrderStatus; session_id: string; family_id: string; registration_id: string | null; notes: string | null; desired_delivery: string | null; payment_plan: string | null }>('SELECT * FROM orders WHERE id=?', [orderId]);
   if (!o) throw new Error('Commande introuvable');
-  const comps = await sel<{ id: string; style_id: string | null; style_name: string; iris_count: number; participant_ids: string; participant_names: string | null; instructions: string | null; fee_cents: number; orientation: string | null }>(
+  const comps = await sel<{ id: string; style_id: string | null; style_name: string; iris_count: number; participant_ids: string; participant_names: string | null; instructions: string | null; fee_cents: number; orientation: string | null; is_alternative: number; ref_media_id: string | null }>(
     'SELECT * FROM order_compositions WHERE order_id=? ORDER BY sort', [orderId]);
-  const items = await sel<{ id: string; composition_id: string | null; variant_id: string | null; product_id: string | null; category: string; product_name: string; variant_name: string | null; qty: number; unit_price_cents: number; unit_cost_cents: number; parent_item_id: string | null; photos: string | null; photo_session_id: string | null; ppu: number | null; pslots: string | null; orientation: string | null; description: string | null }>(
+  const items = await sel<{ id: string; composition_id: string | null; variant_id: string | null; product_id: string | null; category: string; product_name: string; variant_name: string | null; qty: number; unit_price_cents: number; unit_cost_cents: number; parent_item_id: string | null; photos: string | null; photo_session_id: string | null; ppu: number | null; pslots: string | null; orientation: string | null; description: string | null; is_alternative: number }>(
     'SELECT i.*, (SELECT photos_per_unit FROM products p WHERE p.id=i.product_id) ppu, (SELECT photo_slots FROM products p WHERE p.id=i.product_id) pslots FROM order_items i WHERE i.order_id=? ORDER BY i.sort', [orderId]);
   const disc = await sel<{ label: string; amount_cents: number; reason: string | null; pct_bp: number | null; promo_code_id: string | null }>("SELECT * FROM order_discounts WHERE order_id=? AND kind='manual' ORDER BY rowid", [orderId]);
   const cart: Cart = {
     orderId: o.id, number: o.number, status: o.status, sessionId: o.session_id, familyId: o.family_id, registrationId: o.registration_id,
     compositions: comps.map((c) => ({ key: c.id, styleId: c.style_id, styleName: c.style_name, irisCount: c.iris_count, feeCents: c.fee_cents,
-      participantIds: JSON.parse(c.participant_ids), participantNames: c.participant_names ?? '', instructions: c.instructions ?? '', orientation: (c.orientation as Orientation | null) ?? null })),
+      participantIds: JSON.parse(c.participant_ids), participantNames: c.participant_names ?? '', instructions: c.instructions ?? '', orientation: (c.orientation as Orientation | null) ?? null,
+      ...(c.is_alternative ? { alternative: true } : {}), refMediaId: c.ref_media_id ?? null })),
     items: items.map((i) => ({ key: i.id, variantId: i.variant_id, productId: i.product_id, category: i.category, productName: i.product_name, description: i.description,
       variantName: i.variant_name, compositionKey: i.composition_id, parentKey: i.parent_item_id, qty: i.qty, unitPriceCents: i.unit_price_cents, unitCostCents: i.unit_cost_cents,
       photos: i.photos ? JSON.parse(i.photos) : null, photoSessionId: i.photo_session_id, photosPerUnit: i.ppu, photoSlots: parseSlots(i.pslots),
-      printOrientation: (i.orientation as 'vertical' | 'horizontal' | null) ?? null })),
+      printOrientation: (i.orientation as 'vertical' | 'horizontal' | null) ?? null, ...(i.is_alternative ? { alternative: true } : {}) })),
     manual: disc.map((d) => ({ label: d.label, reason: d.reason, promoCodeId: d.promo_code_id, ...(d.pct_bp ? { pct_bp: d.pct_bp } : { amount_cents: d.amount_cents }) })),
     notes: o.notes ?? '', desiredDelivery: o.desired_delivery, paymentPlan: o.payment_plan ? JSON.parse(o.payment_plan) : null,
   };
@@ -113,6 +124,10 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
   for (const c of cart.compositions) if (c.irisCount < 1) throw new Error(`Création « ${c.styleName} » : sélectionnez au moins un iris.`);
   for (const i of cart.items) if (!(i.qty > 0)) throw new Error(`Quantité invalide pour ${i.productName}.`);
   const { promotions } = await pricingContext(cart.sessionId);
+  if (hasAlternatives(cart) && target === 'validee') {
+    const names = [...cart.compositions.filter((c) => c.alternative).map((c) => c.styleName), ...cart.items.filter((i) => i.alternative).map((i) => `${i.productName}${i.variantName ? ' ' + i.variantName : ''}`)];
+    throw new Error(`Avant de valider, gardez ou retirez les variantes : ${names.join(', ')}.`);
+  }
   const t = totalsOf(cart, promotions);
   const now = nowIso();
   const stmts: Stmt[] = [];
@@ -120,7 +135,7 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
   if (prev?.status === 'annulee') throw new Error('Une commande annulée ne peut plus être modifiée.');
   const id = cart.orderId ?? uid();
   const number = prev?.number ?? (await nextNumber());
-  const cost = cart.items.reduce((s, i) => s + i.unitCostCents * i.qty, 0);
+  const cost = activeCart(cart).items.reduce((s, i) => s + i.unitCostCents * i.qty, 0);
 
   if (prev?.status === 'validee') {
     const before = await loadCart(id, false);
@@ -145,18 +160,19 @@ export async function saveCart(cart: Cart, target: 'brouillon' | 'validee', corr
   stmts.push({ sql: `DELETE FROM order_items WHERE order_id=? ${notIn(itemIds)}`, params: [id, ...itemIds] });
   stmts.push({ sql: `DELETE FROM order_compositions WHERE order_id=? ${notIn(compIds)}`, params: [id, ...compIds] });
   cart.compositions.forEach((c, n) => stmts.push({
-    sql: `INSERT INTO order_compositions (id, order_id, style_id, style_name, iris_count, participant_ids, participant_names, instructions, fee_cents, sort, orientation)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET style_id=excluded.style_id, style_name=excluded.style_name, iris_count=excluded.iris_count,
-          participant_ids=excluded.participant_ids, participant_names=excluded.participant_names, instructions=excluded.instructions, fee_cents=excluded.fee_cents, sort=excluded.sort, orientation=excluded.orientation`,
-    params: [c.key, id, c.styleId, c.styleName, c.irisCount, JSON.stringify(c.participantIds), c.participantNames, c.instructions || null, c.feeCents, n, c.orientation ?? null],
+    sql: `INSERT INTO order_compositions (id, order_id, style_id, style_name, iris_count, participant_ids, participant_names, instructions, fee_cents, sort, orientation, is_alternative, ref_media_id)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET style_id=excluded.style_id, style_name=excluded.style_name, iris_count=excluded.iris_count,
+          participant_ids=excluded.participant_ids, participant_names=excluded.participant_names, instructions=excluded.instructions, fee_cents=excluded.fee_cents, sort=excluded.sort, orientation=excluded.orientation,
+          is_alternative=excluded.is_alternative, ref_media_id=excluded.ref_media_id`,
+    params: [c.key, id, c.styleId, c.styleName, c.irisCount, JSON.stringify(c.participantIds), c.participantNames, c.instructions || null, c.feeCents, n, c.orientation ?? null, c.alternative ? 1 : 0, c.refMediaId ?? null],
   }));
   cart.items.forEach((i, n) => stmts.push({
-    sql: `INSERT INTO order_items (id, order_id, composition_id, variant_id, product_id, category, product_name, variant_name, qty, unit_price_cents, line_total_cents, unit_cost_cents, sort, parent_item_id, photos, photo_session_id, orientation, description)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET composition_id=excluded.composition_id, parent_item_id=excluded.parent_item_id, product_name=excluded.product_name, description=excluded.description, variant_name=excluded.variant_name, qty=excluded.qty,
+    sql: `INSERT INTO order_items (id, order_id, composition_id, variant_id, product_id, category, product_name, variant_name, qty, unit_price_cents, line_total_cents, unit_cost_cents, sort, parent_item_id, photos, photo_session_id, orientation, description, is_alternative)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET composition_id=excluded.composition_id, parent_item_id=excluded.parent_item_id, product_name=excluded.product_name, description=excluded.description, variant_name=excluded.variant_name, qty=excluded.qty,
           unit_price_cents=excluded.unit_price_cents, line_total_cents=excluded.line_total_cents, unit_cost_cents=excluded.unit_cost_cents, sort=excluded.sort,
-          photos=excluded.photos, photo_session_id=excluded.photo_session_id, orientation=excluded.orientation`,
+          photos=excluded.photos, photo_session_id=excluded.photo_session_id, orientation=excluded.orientation, is_alternative=excluded.is_alternative`,
     params: [i.key, id, i.compositionKey ?? null, i.variantId, i.productId, i.category, i.productName, i.variantName ?? null, i.qty, i.unitPriceCents, i.qty * i.unitPriceCents, i.unitCostCents, n, i.parentKey ?? null,
-      chosenPhotos(i.photos).length ? JSON.stringify(i.photos) : null, i.photoSessionId ?? null, i.printOrientation ?? null, i.description || null],
+      chosenPhotos(i.photos).length ? JSON.stringify(i.photos) : null, i.photoSessionId ?? null, i.printOrientation ?? null, i.description || null, i.alternative ? 1 : 0],
   }));
   stmts.push({ sql: 'DELETE FROM order_discounts WHERE order_id=?', params: [id] });
   for (const d of t.discounts)

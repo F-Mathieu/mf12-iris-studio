@@ -11,6 +11,8 @@ export interface CompositionSketch {
   names: string[];
   /** Frame (cm, width × height as printed) and the product it comes from. */
   format: [number, number]; formatLabel?: string | null;
+  /** Image d’exemple choisie comme référence du montage (data URL JPEG), imprimée à côté de la création. */
+  image?: string | null;
 }
 
 /** Draws the frame and the iris inside a box (mm). Returns the drawn size. */

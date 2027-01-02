@@ -2042,6 +2042,51 @@ describe('suivi des livraisons', () => {
   });
 });
 
+describe('devis : variantes et image de référence', () => {
+  it('variante affichée hors total (création ou article), total si retenue, validation refusée ; référence gardée et reprise en postproduction et sur le devis', async () => {
+    const O = await import('../services/orders');
+    const { buildQuoteData } = await import('../services/quotes');
+    const P = await import('../services/production');
+    const x = await setupSale();
+    const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
+    const media = { id: uid() };
+    await run("INSERT INTO media (id, mime, thumb, full, created_at) VALUES (?, 'image/jpeg', ?, ?, ?)", [media.id, JPG, JPG, new Date().toISOString()]);
+    const line = (cents: number, alternative = false) => ({ key: uid(), variantId: null, productId: null, category: 'impression', productName: 'Acrylique', variantName: alternative ? '40 × 60 cm' : '30 × 45 cm', compositionKey: null, qty: 1, unitPriceCents: cents, unitCostCents: 0, alternative });
+    const cart = { ...emptyCart(x.sid, x.reg.family_id, x.reg.id), items: [line(8000), line(12000, true)] };
+    expect(O.totalsOf(cart, []).total_cents).toBe(8000);
+    expect(O.totalIfChosen(cart, cart.items[1].key, [])).toBe(20000);
+    await expect(saveCart(cart, 'validee')).rejects.toThrow('variantes');
+    const o = await saveCart(cart, 'brouillon');
+    let c = await loadCart(o.id, false);
+    expect(c.items.map((i) => !!i.alternative)).toEqual([false, true]);
+    expect((await one<{ total_cents: number }>('SELECT total_cents FROM orders WHERE id=?', [o.id]))!.total_cents).toBe(8000);
+    const q = await buildQuoteData(o.id, 'APERÇU');
+    expect(q.total).toBe(8000);
+    expect(q.lines.map((l) => [l.total, !!l.alternative, l.altTotal ?? null])).toEqual([[8000, false, null], [12000, true, 20000]]);
+    // a variant creation takes its products with it
+    const comp = { key: uid(), styleId: null, styleName: 'Fusion', irisCount: 2, feeCents: 2000, participantIds: [], participantNames: '', instructions: '', alternative: true, refMediaId: media.id };
+    const withComp = { ...c, compositions: [comp], items: [...c.items, { ...line(5000), compositionKey: comp.key }] };
+    expect(O.totalsOf(withComp, []).total_cents).toBe(8000);
+    expect(O.totalIfChosen(withComp, comp.key, [])).toBe(15000);
+    // keep the variant creation, drop the variant print → can be validated
+    const kept = { ...withComp, compositions: [{ ...comp, alternative: false }], items: withComp.items.filter((i) => !i.alternative) };
+    await saveCart(kept, 'validee');
+    c = await loadCart(o.id, false);
+    expect(c.compositions[0]).toMatchObject({ refMediaId: media.id });
+    expect(c.compositions[0].alternative).toBeFalsy();
+    {
+      const t = (await P.listTasks({ sessionId: x.sid })).find((r) => r.kind === 'composition')!;
+      expect(t.is_reference).toBe(true);
+      expect(t.example_thumb).toBeTruthy();
+      const q2 = await buildQuoteData(o.id, 'APERÇU');
+      expect(q2.sketches?.[0].image).toBeTruthy();
+      const { invoicePdf } = await import('../lib/pdf');
+      expect(invoicePdf(q2).length).toBeGreaterThan(1000);
+      expect(invoicePdf(q).length).toBeGreaterThan(1000);
+    }
+  });
+});
+
 describe('aperçu de commande (Compta)', () => {
   it('lignes, total, règlements et reste à payer', async () => {
     const { orderPreview } = await import('../services/orders');
@@ -2141,12 +2186,12 @@ describe('codes promo et parrainage', () => {
     const x = await setupSale();
     const line = { key: uid(), variantId: x.acry40.id, productId: x.acry.id, category: 'impression', productName: 'Acrylique', variantName: '40 × 40 cm', qty: 1, unitPriceCents: 18900, unitCostCents: 6000 };
     await expect(PC.savePromoCode({ code: 'n', label: null, pct_bp: 1000, amount_cents: null, min_cents: 0, starts_at: null, ends_at: null, max_uses: null, once_per_family: 1, universe_id: null, notes: null })).rejects.toThrow('3 caractères');
-    const id = await PC.savePromoCode({ code: ' noël 26 ', label: 'Noël', pct_bp: 1000, amount_cents: null, min_cents: 10000, starts_at: '2026-11-01', ends_at: '2026-12-31', max_uses: 2, once_per_family: 1, universe_id: null, notes: null });
+    const id = await PC.savePromoCode({ code: ' noël 26 ', label: 'Noël', pct_bp: 1000, amount_cents: null, min_cents: 10000, starts_at: '2026-11-01', ends_at: '2099-12-31', max_uses: 2, once_per_family: 1, universe_id: null, notes: null });
     expect((await PC.getPromoCode(id))!.code).toBe('NOEL26');
     const ctx = { familyId: x.reg.family_id, orderId: null, sessionId: x.sid, subtotalCents: 18900, manual: [], today: '2026-12-04' };
     expect(await PC.checkCode('nope', ctx)).toEqual({ ok: false, error: 'Code inconnu.' });
     expect(await PC.checkCode('noel26', { ...ctx, subtotalCents: 5000 })).toMatchObject({ ok: false });
-    expect(await PC.checkCode('noel26', { ...ctx, today: '2027-01-02' })).toMatchObject({ ok: false, error: expect.stringContaining('expiré') });
+    expect(await PC.checkCode('noel26', { ...ctx, today: '2100-01-02' })).toMatchObject({ ok: false, error: expect.stringContaining('expiré') });
     const ok = await PC.checkCode('Noel26', ctx);
     if (!ok.ok) throw new Error(ok.error);
     expect(ok.discount).toMatchObject({ pct_bp: 1000, promoCodeId: id, label: 'Noël — NOEL26 (− 10 %)' });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parsePrintFrame } from '../services/onelab';
-import { Ticket, ArrowDown, ArrowUp, BadgePercent, BookOpenText, Images, CalendarClock, Check, Eye, Gift, History, ImageOff, Minus, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { Ticket, ArrowDown, ArrowUp, BadgePercent, BookOpenText, Images, CalendarClock, Check, Eye, Gift, History, ImageOff, Minus, Plus, Save, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge, Button, Field, IconButton, Input, Loading, Modal, MoneyInput, Select, Stepper, Textarea, useAsync, useConfirm, cx } from './ui';
 import { Lightbox, type LightItem } from './Lightbox';
@@ -13,7 +13,7 @@ import { frameFor, listExamples, listProducts, listStyles, listVariants, product
 import { getFamily } from '../services/families';
 import { getSession } from '../services/sessions';
 import { variantCosts } from '../services/suppliers';
-import { emptyCart, loadCart, pricingContext, saveCart, totalsOf, type Cart, type CartComp } from '../services/orders';
+import { emptyCart, hasAlternatives, loadCart, pricingContext, saveCart, totalIfChosen, totalsOf, type Cart, type CartComp } from '../services/orders';
 import { hasPlan, findPrice, schedule, type ManualDiscount, type PaymentPlan } from '../lib/pricing';
 import { fmtDate } from '../lib/format';
 import { todayIso } from '../lib/ids';
@@ -109,6 +109,8 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
   // Cancelled orders are read-only; in the client presentation a validated order is read-only too.
   const locked = cart.status === 'annulee' || (mode === 'client' && cart.status === 'validee');
   const isValidated = cart.status === 'validee';
+  // « variante » (devis) : admin only, on a draft
+  const canAlt = mode === 'admin' && !locked && !isValidated;
 
   const stylePrice = (s: Style, iris: number) => findPrice(ctx.rows, 'style', s.id, iris);
   const minStylePrice = (s: Style) => {
@@ -140,7 +142,9 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
     const offers = !locked && !kids.length ? frameOffers(i) : [];
     return (
       <div key={i.key} className="space-y-1">
-        <ItemLine i={i} locked={locked} update={update} onPhotos={i.photosPerUnit != null && !isValidated ? () => setPhotoFor(i.key) : undefined}
+        {i.alternative && !cart.compositions.find((c) => c.key === i.compositionKey)?.alternative && <AltBanner total={totalIfChosen(cart, i.key, d.ctx.promotions)} />}
+        <ItemLine i={i} locked={locked} update={update} alt={canAlt && !cart.compositions.find((c) => c.key === i.compositionKey)?.alternative ? () => update((x) => ({ ...x, items: x.items.map((k) => (k.key === i.key ? { ...k, alternative: !k.alternative } : k)) })) : undefined}
+          onPhotos={i.photosPerUnit != null && !isValidated ? () => setPhotoFor(i.key) : undefined}
           onEdit={isFreeFiles(i) && mode === 'admin' && !locked ? () => setFilesFor(i.key) : undefined} />
         {kids.map((k) => <div key={k.key} className="ml-3 border-l border-gold-500/40 pl-2"><ItemLine i={k} locked={locked} update={update} child /></div>)}
         {offers.map((o) => (o.price != null
@@ -381,9 +385,11 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
           {cart.compositions.map((c) => {
             const its = cart.items.filter((i) => i.compositionKey === c.key);
             return (
-              <div key={c.key} onClick={() => setActiveComp(c.key)} onDoubleClick={() => { if (!locked && styles.some((st) => st.id === c.styleId)) setEditComp(c); }} title={locked ? undefined : 'Double-cliquez pour modifier cette création'} className={cx('cursor-pointer rounded-xl border p-3 transition', activeComp === c.key ? 'border-gold-500/60 bg-gold-500/[0.06]' : 'border-ink-700 bg-ink-850 hover:border-ink-500')}>
+              <div key={c.key} onClick={() => setActiveComp(c.key)} onDoubleClick={() => { if (!locked && styles.some((st) => st.id === c.styleId)) setEditComp(c); }} title={locked ? undefined : 'Double-cliquez pour modifier cette création'} className={cx('cursor-pointer rounded-xl border p-3 transition', c.alternative && 'border-dashed opacity-90', activeComp === c.key ? 'border-gold-500/60 bg-gold-500/[0.06]' : 'border-ink-700 bg-ink-850 hover:border-ink-500')}>
+                {c.alternative && <AltBanner total={totalIfChosen(cart, c.key, d.ctx.promotions)} />}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  {(() => { const r = c.refMediaId ? examples.find((e) => e.media_id === c.refMediaId) : null; return r ? <img src={r.thumb} alt="" title="Image de référence du montage" className="size-11 shrink-0 rounded-lg object-cover ring-1 ring-gold-400/70" /> : null; })()}
+                  <div className="min-w-0 flex-1">
                     <div className="font-semibold">{c.styleName} <span className="font-normal text-mist-400">· {c.irisCount} iris</span>
                       {!locked && styles.some((st) => st.id === c.styleId) && <button className="ml-2 text-[11.5px] font-normal text-gold-300/90 hover:text-gold-200" onClick={(e) => { e.stopPropagation(); setEditComp(c); }}>Modifier</button>}</div>
                     {c.participantNames && <div className="truncate text-[12px] text-mist-400">{c.participantNames}</div>}
@@ -397,7 +403,8 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
                     {c.instructions && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-mist-400 italic">« {c.instructions} »</div>}
                   </div>
                   <div className="flex items-center gap-1">
-                    <span className="text-[13px] font-medium tabular">{c.feeCents ? eur(c.feeCents) : 'Inclus'}</span>
+                    {canAlt && <AltToggle on={!!c.alternative} onClick={() => update((x) => ({ ...x, compositions: x.compositions.map((k) => (k.key === c.key ? { ...k, alternative: !k.alternative } : k)) }))} />}
+                    <span className={cx('text-[13px] font-medium tabular', c.alternative && 'text-mist-400')}>{c.feeCents ? (c.alternative ? `(${eur(c.feeCents)})` : eur(c.feeCents)) : 'Inclus'}</span>
                     {!locked && <IconButton title="Retirer" onClick={(e) => { e.stopPropagation(); removeComposition(c.key); }}><X className="size-3.5" /></IconButton>}
                   </div>
                 </div>
@@ -422,6 +429,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
               </div>
             ))}
             {totals.discount_cents > 0 && <div className="flex justify-between text-[12.5px] text-emerald-300/80"><span>Économie réalisée</span><span className="tabular">{eur(totals.discount_cents)}</span></div>}
+            {hasAlternatives(cart) && <div className="text-[12px] text-violet-300/90">Variantes proposées : affichées avec leur prix, non comprises dans le total.{mode === 'admin' ? ' À garder ou retirer avant de valider.' : ''}</div>}
           </div>
           <div className="mt-3 flex items-end justify-between border-t border-ink-700 pt-3">
             <span className="text-[12px] font-semibold tracking-[0.2em] text-mist-400">TOTAL</span>
@@ -476,7 +484,7 @@ export function Configurator({ mode, sessionId, familyId, registrationId, orderI
             // Same creation (same key): products stay attached; their price follows the new number of iris when the grid has one.
             update((x) => ({
               ...x,
-              compositions: x.compositions.map((k) => (k.key === editComp.key ? { ...c, key: editComp.key } : k)),
+              compositions: x.compositions.map((k) => (k.key === editComp.key ? { ...c, key: editComp.key, alternative: editComp.alternative } : k)),
               items: x.items.map((i) => (i.compositionKey === editComp.key && i.variantId ? { ...i, unitPriceCents: findPrice(ctx.rows, 'variant', i.variantId, c.irisCount) ?? i.unitPriceCents } : i)),
             }));
             setActiveComp(editComp.key); setEditComp(null);
@@ -576,15 +584,15 @@ function FreeFilesDialog({ line, suggestions, onClose, onSave }: { line: Cart['i
   );
 }
 
-function ItemLine({ i, locked, update, child, onPhotos, onEdit }: { i: Cart['items'][number]; locked: boolean; update: (fn: (c: Cart) => Cart) => void; child?: boolean; onPhotos?: () => void; onEdit?: () => void }) {
+function ItemLine({ i, locked, update, child, onPhotos, onEdit, alt }: { i: Cart['items'][number]; locked: boolean; update: (fn: (c: Cart) => Cart) => void; child?: boolean; onPhotos?: () => void; onEdit?: () => void; alt?: () => void }) {
   // A print's quantity is followed by its attached options (frame); removing it removes them.
   const setQty = (q: number) => update((c) => ({ ...c, items: c.items.map((x) => (x.key === i.key || x.parentKey === i.key ? { ...x, qty: q } : x)) }));
   return (
     <>
     <div className="flex items-center gap-2 text-[13px]" onClick={(e) => e.stopPropagation()}>
-      <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="truncate">{i.productName}</span>{onEdit && <button className="shrink-0 text-[11.5px] text-gold-300/90 hover:text-gold-200" onClick={onEdit}>Modifier</button>}</div><div className={cx('text-[11.5px] text-mist-400', isFreeFiles(i) ? 'whitespace-pre-line' : '')}>{i.variantName}{i.variantName ? ' · ' : ''}{eur(i.unitPriceCents)}</div></div>
+      <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="truncate">{i.productName}</span>{alt && <button type="button" className={cx('shrink-0 text-[11.5px]', i.alternative ? 'font-medium text-violet-300 hover:text-violet-200' : 'text-mist-400 hover:text-violet-300')} title={i.alternative ? 'Garder : compter cette ligne dans le total' : 'Mettre en variante : prix affiché sur le devis, non compté dans le total (pour comparer plusieurs offres)'} onClick={alt}>{i.alternative ? 'Garder' : 'Variante'}</button>}{onEdit && <button className="shrink-0 text-[11.5px] text-gold-300/90 hover:text-gold-200" onClick={onEdit}>Modifier</button>}</div><div className={cx('text-[11.5px] text-mist-400', isFreeFiles(i) ? 'whitespace-pre-line' : '')}>{i.variantName}{i.variantName ? ' · ' : ''}{eur(i.unitPriceCents)}</div></div>
       {locked || child ? <span className="tabular">× {i.qty}</span> : <Stepper value={i.qty} onChange={setQty} />}
-      <span className="w-[72px] text-right font-medium tabular">{eur(i.qty * i.unitPriceCents)}</span>
+      <span className={cx('w-[72px] text-right font-medium tabular', i.alternative && 'text-mist-400')}>{i.alternative ? `(${eur(i.qty * i.unitPriceCents)})` : eur(i.qty * i.unitPriceCents)}</span>
       {!locked && <IconButton title="Retirer" className="size-7" onClick={() => update((c) => ({ ...c, items: c.items.filter((x) => x.key !== i.key && x.parentKey !== i.key) }))}><Minus className="size-3.5" /></IconButton>}
     </div>
     {(i.photosPerUnit != null || (i.category === 'impression' && !i.compositionKey)) && <PhotoLineInfo i={i} onPhotos={onPhotos}
@@ -633,12 +641,15 @@ function StyleDialog({ style, examples, participants, price, big, onClose, onAdd
   const move = (i: number, d: -1 | 1) => setSlots((s) => { const n = [...s]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; });
   const resize = (n: number) => setSlots((s) => (n > s.length ? [...s, ...Array.from({ length: n - s.length }, () => ({ id: null, name: '' }))] : s.slice(0, n)));
   const [instructions, setInstructions] = useState(initial?.instructions ?? '');
+  // reference image (optional): one of the style's examples, chosen with the client
+  const [refId, setRefId] = useState<string | null>(() => (initial?.refMediaId && examples.some((e) => e.media_id === initial.refMediaId) ? initial.refMediaId : null));
   const [orientation, setOrientation] = useState<Orientation>(initial?.orientation ?? (style.single_visual ? 'unique' : 'horizontal'));
   const count = slots.length;
   const valid = count >= style.min_iris && count <= style.max_iris;
   const p = valid ? price(count) : null;
   const shown = examples.filter((e) => e.iris_count == null || e.iris_count === count);
-  const gallery = (shown.length ? shown : examples);
+  const base = shown.length ? shown : examples;
+  const gallery = refId && !base.some((e) => e.media_id === refId) ? [...examples.filter((e) => e.media_id === refId), ...base] : base;
   const items: LightItem[] = gallery.map((e) => ({ mediaId: e.media_id, thumb: e.thumb, caption: e.caption ?? `${style.name}${e.iris_count ? ` — ${e.iris_count} iris` : ''}` }));
   const toggle = (id: string) => setSlots((s) => (s.some((x) => x.id === id) ? s.filter((x) => x.id !== id) : s.length < style.max_iris ? [...s, { id, name: firstName(id) }] : s));
   return (
@@ -649,21 +660,27 @@ function StyleDialog({ style, examples, participants, price, big, onClose, onAdd
         <Button variant="gold" size="lg" disabled={!valid || p == null} icon={initial ? <Check className="size-4" /> : <Plus className="size-4" />} onClick={() => onAdd({
           key: uid(), styleId: style.id, styleName: style.name, irisCount: count, feeCents: p ?? 0,
           participantIds: sel, participantNames: slots.map((s) => cleanName(s.name) || firstName(s.id)).filter(Boolean).join(', '), instructions,
-          orientation: count > 1 ? orientation : null,
+          orientation: count > 1 ? orientation : null, refMediaId: refId,
         })}>{initial ? 'Mettre à jour la création' : 'Ajouter cette création'}</Button>
       </>}>
       <div className="grid grid-cols-[1fr_320px] gap-6">
         <div>
           <div className={cx('grid gap-3', big ? 'grid-cols-2' : 'grid-cols-3')}>
             {gallery.map((e, i) => (
-              <button key={e.id} onClick={() => onZoom(items, i)} className="group relative aspect-square overflow-hidden rounded-xl bg-ink-800">
-                <img src={e.thumb} alt="" className="size-full object-cover transition group-hover:scale-[1.03]" />
-                <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 to-transparent px-3 pt-6 pb-2 text-[12px]">{e.iris_count ? `${e.iris_count} iris` : ''}<Eye className="size-3.5 opacity-70" /></span>
-              </button>
+              <div key={e.id} className={cx('group relative aspect-square overflow-hidden rounded-xl bg-ink-800 ring-2 transition', refId === e.media_id ? 'ring-gold-400' : 'ring-transparent')}>
+                <button type="button" onClick={() => onZoom(items, i)} className="block size-full" title="Agrandir">
+                  <img src={e.thumb} alt="" className="size-full object-cover transition group-hover:scale-[1.03]" />
+                </button>
+                <button type="button" onClick={() => setRefId(refId === e.media_id ? null : e.media_id)} title={refId === e.media_id ? 'Retirer cette image de référence' : 'Choisir comme image de référence du montage (facultatif)'}
+                  className={cx('absolute top-2 right-2 flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium shadow transition', refId === e.media_id ? 'bg-gold-400 text-ink-950' : 'bg-black/60 text-mist-100 opacity-0 group-hover:opacity-100 hover:bg-black/80')}>
+                  {refId === e.media_id ? <><Check className="size-3" />Référence</> : <><Star className="size-3" />Référence</>}
+                </button>
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 to-transparent px-3 pt-6 pb-2 text-[12px]">{e.iris_count ? `${e.iris_count} iris` : ''}<Eye className="size-3.5 opacity-70" /></span>
+              </div>
             ))}
             {!gallery.length && <div className="col-span-3 flex aspect-[3/1] items-center justify-center rounded-xl bg-ink-800 text-mist-400">Aucun exemple pour ce style.</div>}
           </div>
-          <div className="mt-3 text-[12px] text-mist-400">Exemples de réalisations — votre création sera réalisée à partir de vos propres iris.</div>
+          <div className="mt-3 text-[12px] text-mist-400">Exemples de réalisations — votre création sera réalisée à partir de vos propres iris.{gallery.length > 0 && (refId ? ' Image de référence choisie (cliquez à nouveau pour la retirer).' : ' Facultatif : « Référence » sur une image pour la garder comme modèle du montage.')}</div>
         </div>
         <div className="space-y-5">
           {initial && styleChoices && onStyleChange && styleChoices.length > 1 && (
@@ -775,4 +792,13 @@ function ManualDiscountDialog({ onClose, onAdd, subtotal }: { onClose: () => voi
       </div>
     </Modal>
   );
+}
+
+/** Variante (devis) : shown with its price, not counted in the total. */
+function AltToggle({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return <button type="button" onClick={(e) => { e.stopPropagation(); onClick(); }} title={on ? 'Garder : compter cette ligne dans le total' : 'Mettre en variante : prix affiché sur le devis, non compté dans le total (pour comparer plusieurs offres)'}
+    className={cx('shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition', on ? 'border-violet-400/60 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25' : 'border-ink-600 text-mist-400 hover:border-violet-400/60 hover:text-violet-200')}>{on ? 'Garder' : 'Variante'}</button>;
+}
+function AltBanner({ total }: { total: number }) {
+  return <div className="mb-1.5 flex items-center justify-between gap-2 rounded-md bg-violet-500/10 px-2 py-1 text-[11.5px] text-violet-200"><span className="font-semibold tracking-wide uppercase">Variante · non comptée</span><span className="tabular">Total si retenue : {eur(total)}</span></div>;
 }

@@ -9,7 +9,7 @@ import { photosText } from '../lib/photos';
 import { refreshDocTheme } from './docTheme';
 import { isRichEmpty } from '../lib/richText';
 import { batch, getSetting, getSettings, insertStmt, nowIso, one, sel, uid } from './base';
-import { getOrderDetail, paymentLabel } from './orders';
+import { getOrderDetail, hasAlternatives, paymentLabel, pricingContext, totalIfChosen } from './orders';
 import { hasPlan, discountLabel, instalmentStatus, schedule } from '../lib/pricing';
 import { ORIENTATION_LABEL } from '../lib/formatsGuide';
 import type { Stmt } from '../lib/db/types';
@@ -20,7 +20,8 @@ export interface Seller {
   ape?: string; email?: string; phone?: string; website?: string; mediator?: string; iban?: string; terms?: string;
 }
 export interface InvoiceLine { label: string; detail?: string; qty: number; unit: number; total: number; /** detail = texte mis en forme (lib/richText) : titre en gras + description. */ rich?: boolean;
-  /** index of the creation (cart.compositions / sketches) the line belongs to: the devis draws its layout sketch beside these lines */ group?: number }
+  /** index of the creation (cart.compositions / sketches) the line belongs to: the devis draws its layout sketch beside these lines */ group?: number;
+  /** devis : variante proposée, hors total ; altTotal = total de la commande si elle est retenue */ alternative?: boolean; altTotal?: number }
 export interface InvoiceData {
   kind: 'facture' | 'avoir' | 'devis'; number: string; date: string; saleDate: string;
   /** Devis only: end of validity, extra conditions. */
@@ -96,15 +97,21 @@ export async function buildInvoiceData(orderId: string, number: string): Promise
   if (!d) throw new Error('Commande introuvable');
   const { order: o, cart, payments, discounts } = d;
   const lines: InvoiceLine[] = [];
+  // « variantes » (devis) : shown with their price, not counted; the order total if one is kept is given for comparison
+  const promos = hasAlternatives(cart) ? (await pricingContext(cart.sessionId)).promotions : [];
+  const alt = (key: string, on: boolean | undefined) => (on ? { alternative: true, altTotal: totalIfChosen(cart, key, promos) } : {});
+  const parentAlt = (i: { parentKey?: string | null }) => !!i.parentKey && !!cart.items.find((p) => p.key === i.parentKey)?.alternative;
   for (const [gi, c] of cart.compositions.entries()) {
     const extra = [c.participantNames, c.orientation ? `disposition ${ORIENTATION_LABEL[c.orientation].toLowerCase()}` : '', c.instructions ? `souhaits : ${c.instructions}` : ''].filter(Boolean).join(' — ');
-    lines.push({ label: `Création ${c.styleName} — ${c.irisCount} iris`, detail: extra || undefined, qty: 1, unit: c.feeCents, total: c.feeCents, group: gi });
+    lines.push({ label: `Création ${c.styleName} — ${c.irisCount} iris`, detail: extra || undefined, qty: 1, unit: c.feeCents, total: c.feeCents, group: gi, ...alt(c.key, c.alternative) });
     for (const i of cart.items.filter((x) => x.compositionKey === c.key))
-      lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: `pour la création ${c.styleName}`, qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents, group: gi });
+      lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: `pour la création ${c.styleName}`, qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents, group: gi,
+        ...(c.alternative || parentAlt(i) ? { alternative: true } : alt(i.key, i.alternative)) });
   }
   for (const i of cart.items.filter((x) => !x.compositionKey)) {
     const rich = !isRichEmpty(i.description);
-    lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: rich ? i.description! : photosText(i) || undefined, ...(rich && { rich: true }), qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents });
+    lines.push({ label: `${i.productName}${i.variantName ? ' — ' + i.variantName : ''}`, detail: rich ? i.description! : photosText(i) || undefined, ...(rich && { rich: true }), qty: i.qty, unit: i.unitPriceCents, total: i.qty * i.unitPriceCents,
+      ...(parentAlt(i) ? { alternative: true } : alt(i.key, i.alternative)) });
   }
   const today = nowIso().slice(0, 10);
   return {
